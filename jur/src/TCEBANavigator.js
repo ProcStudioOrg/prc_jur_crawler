@@ -95,10 +95,27 @@ const UA =
 /** O portal manda 200. E limiar de recusa, nao page size — ver cabecalho. */
 const QT_PORTAL = 200;
 
+/** Mensagem curta do corpo de erro: `message` do JSON ou o texto do HTML sem tags. */
+function resumoErro(json, texto) {
+  if (json && typeof json.message === 'string') {
+    const tipo = typeof json.type === 'string' ? `${json.type.split('.').pop()}: ` : '';
+    return `${tipo}${json.message}`.slice(0, 200);
+  }
+  const titulo = String(texto).match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
+  const plano = (titulo || String(texto).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plano.slice(0, 200);
+}
+
 class TCEBANavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 300000;
     this.log = options.log ?? console.log;
+    // HTTP 5xx em obterDecisoes e erro do servidor do tribunal (ver buscar()): repete
+    // com espera crescente antes de desistir.
+    this.retries5xx = options.retries5xx ?? 2;
+    this.retryDelayMs = options.retryDelayMs ?? 10000;
     this.agent = new https.Agent({
       keepAlive: true,
       // Raizes do sistema + o intermediario que o TCE-BA esquece de mandar.
@@ -199,9 +216,20 @@ class TCEBANavigator {
    */
   async buscar(filtros = {}) {
     const teto = filtros.qtRegistros ?? QT_PORTAL;
-    const { status, json, texto } = await this._getJson(
-      `${BASE}/julgamento/obterDecisoes?${this._qs({ ...filtros, qtRegistros: teto })}`
-    );
+    const caminho = `${BASE}/julgamento/obterDecisoes?${this._qs({ ...filtros, qtRegistros: teto })}`;
+    let { status, json, texto } = await this._getJson(caminho);
+    // 🔴 HTTP 5xx e o SERVIDOR do tribunal quebrado, nao o nosso pedido: medido em
+    // 27/11/2026, a propria tela do portal (Chrome, mesma URL com qtRegistros=200)
+    // recebe o mesmo 500 `AmbienteException` "Problemas tecnicos impediram a execucao
+    // da acao solicitada" — e na mesma hora obterColegiados/obterConselheiros dao 200.
+    // Ja apareceu tambem como pagina de erro HTML do Tomcat. Pode ser passageiro:
+    // repete com espera crescente; se persistir, a mensagem diz "fora do ar".
+    for (let i = 0; status >= 500 && i < this.retries5xx; i++) {
+      const espera = this.retryDelayMs * (i + 1);
+      this.log(`   obterDecisoes HTTP ${status}; nova tentativa em ${espera / 1000}s`);
+      await new Promise((r) => setTimeout(r, espera));
+      ({ status, json, texto } = await this._getJson(caminho));
+    }
 
     if (status === 200 && Array.isArray(json)) {
       return { ok: true, documentos: json, excedeuTeto: false, teto };
@@ -214,7 +242,14 @@ class TCEBANavigator {
     if (status === 200 && texto.trim().length === 0) {
       return { ok: true, documentos: [], excedeuTeto: false, teto };
     }
-    throw new Error(`obterDecisoes respondeu HTTP ${status}: ${texto.slice(0, 200)}`);
+    if (status >= 500) {
+      throw new Error(
+        `TCE-BA fora do ar: obterDecisoes respondeu HTTP ${status} em ${this.retries5xx + 1} ` +
+          `tentativas (erro do servidor do tribunal; a tela do portal falha igual): ` +
+          resumoErro(json, texto)
+      );
+    }
+    throw new Error(`obterDecisoes respondeu HTTP ${status}: ${resumoErro(json, texto)}`);
   }
 
   /**
@@ -266,3 +301,4 @@ class TCEBANavigator {
 
 module.exports = TCEBANavigator;
 module.exports.QT_PORTAL = QT_PORTAL;
+module.exports.resumoErro = resumoErro;

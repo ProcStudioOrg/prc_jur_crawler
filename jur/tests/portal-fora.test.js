@@ -1,0 +1,94 @@
+// Navigators de API direta que distinguem "portal do tribunal fora do ar" de "busca lenta" e de
+// "pedido nosso errado": CARF (host que não completa a conexão) e TCE-BA (HTTP 5xx persistente).
+// Tudo offline: servidor local para o CARF, `_getJson` trocado para o TCE-BA.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const net = require('node:net');
+const CARFNavigator = require('../src/CARFNavigator');
+const TCEBANavigator = require('../src/TCEBANavigator');
+const { resumoErro } = require('../src/TCEBANavigator');
+
+function servidorMudo() {
+  // aceita o TCP e nunca responde ao ClientHello: o handshake TLS não completa
+  const sockets = new Set();
+  const srv = net.createServer((s) => { sockets.add(s); s.on('error', () => {}); });
+  return new Promise((resolve) => srv.listen(0, '127.0.0.1', () => resolve({
+    porta: srv.address().port,
+    fechar: () => { for (const s of sockets) s.destroy(); return new Promise((r) => srv.close(r)); },
+  })));
+}
+
+test('CARF: host que nao completa a conexao vira "CARF fora do ar", sem esperar o timeout de resposta', async () => {
+  const mudo = await servidorMudo();
+  try {
+    const nav = new CARFNavigator({ connectTimeout: 200, timeout: 30000, retries: 1, retryDelayMs: 1 });
+    const t0 = Date.now();
+    await assert.rejects(nav._get(`https://127.0.0.1:${mudo.porta}/solr/acordaos2/browse?q=x`),
+      /^Error: CARF fora do ar: 127\.0\.0\.1:\d+ não completou a conexão em 200ms$/);
+    assert.ok(Date.now() - t0 < 5000, 'desistiu pelo connectTimeout, nao pelo timeout de 30 s');
+  } finally { await mudo.fechar(); }
+});
+
+test('CARF: conexao recusada vira "CARF fora do ar" com o codigo', async () => {
+  const mudo = await servidorMudo();
+  const porta = mudo.porta;
+  await mudo.fechar(); // porta livre: ninguem escuta
+  const nav = new CARFNavigator({ connectTimeout: 2000, retries: 0 });
+  await assert.rejects(nav._get(`https://127.0.0.1:${porta}/x`), /CARF fora do ar: 127\.0\.0\.1:\d+ recusou a conexão \(ECONNREFUSED\)/);
+});
+
+const AMBIENTE = '{"type":"br.gov.ba.cedasc.api.exception.AmbienteException","message":"Problemas técnicos impediram a execução da ação solicitada. Por favor, entre em contato com o suporte técnico."}';
+const respostas = (...lista) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (caminho) => {
+      chamadas.push(caminho);
+      const [status, texto] = lista[Math.min(chamadas.length - 1, lista.length - 1)];
+      let json = null; try { json = JSON.parse(texto); } catch { /* html */ }
+      return { status, json, texto };
+    },
+  };
+};
+
+test('TCE-BA: HTTP 500 passageiro e repetido e a busca segue', async () => {
+  const nav = new TCEBANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostas([500, AMBIENTE], [200, '[{"idDocumentoDecisao":1}]']);
+  nav._getJson = r.fn;
+  const out = await nav.buscar({ termo: 'nepotismo' });
+  assert.equal(out.ok, true);
+  assert.equal(out.documentos.length, 1);
+  assert.equal(r.chamadas.length, 2);
+  assert.equal(r.chamadas[0], r.chamadas[1], 'repete o MESMO pedido');
+});
+
+test('TCE-BA: HTTP 500 persistente vira "TCE-BA fora do ar" com a mensagem do servidor', async () => {
+  const nav = new TCEBANavigator({ log: () => {}, retryDelayMs: 1, retries5xx: 2 });
+  const r = respostas([500, AMBIENTE]);
+  nav._getJson = r.fn;
+  await assert.rejects(nav.buscar({ numeroProtocolo: '001614', anoProtocolo: '2019' }),
+    /^Error: TCE-BA fora do ar: obterDecisoes respondeu HTTP 500 em 3 tentativas .*AmbienteException: Problemas técnicos/);
+  assert.equal(r.chamadas.length, 3);
+});
+
+test('TCE-BA: 4xx nao e repetido nem chamado de fora do ar; limiar 400 continua excedeuTeto', async () => {
+  const nav = new TCEBANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r404 = respostas([404, '<html><head><title>HTTP Status 404 – Not Found</title></head><body>x</body></html>']);
+  nav._getJson = r404.fn;
+  await assert.rejects(nav.buscar({ termo: 'x' }), (e) => {
+    assert.match(e.message, /^obterDecisoes respondeu HTTP 404: HTTP Status 404 – Not Found$/);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(r404.chamadas.length, 1);
+  const r400 = respostas([400, '{"type":"x.NegocioException","message":"A sua pesquisa retornou mais de 200 ocorrências"}']);
+  nav._getJson = r400.fn;
+  const out = await nav.buscar({ termo: 'licitação', qtRegistros: 200 });
+  assert.equal(out.excedeuTeto, true);
+});
+
+test('TCE-BA: resumoErro tira o HTML da pagina de erro do Tomcat', () => {
+  const tomcat = '<!doctype html><html lang="en"><head><title>HTTP Status 500 – Internal Server Error</title><style type="text/css">body {font-family:Tahoma}</style></head><body><h1>HTTP Status 500</h1></body></html>';
+  assert.equal(resumoErro(null, tomcat), 'HTTP Status 500 – Internal Server Error');
+  assert.equal(resumoErro(JSON.parse(AMBIENTE), AMBIENTE).startsWith('AmbienteException: Problemas técnicos'), true);
+});

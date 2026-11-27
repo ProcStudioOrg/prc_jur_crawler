@@ -19,6 +19,17 @@ test('403 na rota local e bloqueio_ip; na remota e fornecedor_remoto', () => {
 test('captcha da pausa assistida', () => {
   assert.equal(classificar({ erro: 'O prazo para resolver o CAPTCHA expirou. Inicie uma nova busca.', rota: 'remoto' }), 'captcha');
 });
+test('portal fora do ar (CARF sem conexao, TCE-BA com HTTP 500 persistente) e portal_fora, nao desconhecido', () => {
+  assert.equal(classificar({ erro: 'CARF fora do ar: acordaos.economia.gov.br:443 não completou a conexão em 15000ms', rota: null }), 'portal_fora');
+  assert.equal(classificar({ erro: 'CARF fora do ar: acordaos.economia.gov.br:443 recusou a conexão (ECONNREFUSED)', rota: null }), 'portal_fora');
+  const tceba = 'TCE-BA fora do ar: obterDecisoes respondeu HTTP 500 em 3 tentativas (erro do servidor do tribunal; a tela do portal falha igual): AmbienteException: Problemas técnicos impediram a execução da ação solicitada.';
+  assert.equal(classificar({ erro: tceba, rota: null }), 'portal_fora');
+  // mesma assinatura em noites diferentes
+  assert.equal(montarAssinatura({ tribunal: 'tceba', classe: 'portal_fora', passo: '', erro: tceba }),
+    montarAssinatura({ tribunal: 'tceba', classe: 'portal_fora', passo: '', erro: tceba.replace('3 tentativas', '4 tentativas') }));
+  // HTTP 403 em rota local continua bloqueio de IP, mesmo que alguem escreva "fora do ar"
+  assert.equal(classificar({ erro: 'HTTP 403 — parece fora do ar', rota: 'local' }), 'bloqueio_ip');
+});
 test('erro qualquer e desconhecido', () => {
   assert.equal(classificar({ erro: 'Cannot read properties of undefined', rota: 'local' }), 'desconhecido');
 });

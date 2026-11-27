@@ -67,10 +67,28 @@ const FACETS = {
   anoPublicacao: 'ano_publicacao_s',
 };
 
+/**
+ * Prefixo das falhas em que o servidor do CARF nem aceitou a conexão. O
+ * classificador do Kaizen lê "fora do ar" como `portal_fora` (o problema é do
+ * lado do tribunal, não de seletor nem de bloqueio).
+ */
+const FORA_DO_AR = 'CARF fora do ar';
+
 class CARFNavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 60000;
+    // Conexão TCP+TLS. O Solr responde em segundos quando está no ar; um host que
+    // não completa o handshake em 15 s não vai completar em 60 (medido em 27/11/2026:
+    // a porta 443 de acordaos.economia.gov.br sem resposta do Brasil e recusada de
+    // fora, enquanto a 80 só devolve o 302 para a 443).
+    this.connectTimeout = options.connectTimeout ?? 15000;
     this.retries = options.retries ?? 3;
+    this.retryDelayMs = options.retryDelayMs ?? 3000;
+    // Agente próprio: o https.globalAgent do Node 22 tem `timeout: 5000`, que vale no socket
+    // ANTES do req.setTimeout e derrubava a conexão em 5 s com a mensagem "Timeout após
+    // 60000ms" (medido em 27/11/2026). Aqui o connectTimeout cuida da conexão e o timeout
+    // de 60 s cuida da resposta.
+    this.agent = options.agent ?? new https.Agent({ keepAlive: true });
     this.userAgent = options.userAgent ??
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     this.log = options.log ?? (() => {});
@@ -79,8 +97,11 @@ class CARFNavigator {
   /** GET com backoff. @private */
   _get(url, attempt = 0, binario = false) {
     return new Promise((resolve, reject) => {
+      const alvo = new URL(url);
+      const hostPorta = `${alvo.hostname}:${alvo.port || 443}`;
       const req = https.request(url, {
         method: 'GET',
+        agent: this.agent,
         headers: { 'User-Agent': this.userAgent, Accept: binario ? '*/*' : 'application/json' },
       }, (res) => {
         // o link http:// do card dá 302 para https://; segue uma vez
@@ -99,12 +120,35 @@ class CARFNavigator {
         });
         res.on('error', reject);
       });
-      req.setTimeout(this.timeout, () => req.destroy(new Error(`Timeout após ${this.timeout}ms: ${url}`)));
-      req.on('error', reject);
+      // Sem conexão em connectTimeout = servidor fora do ar, não "lento": mensagem própria,
+      // para não se confundir com o timeout de resposta (Solr no ar, busca pesada).
+      let conectou = false;
+      const timerConexao = setTimeout(() => {
+        if (!conectou) {
+          req.destroy(new Error(`${FORA_DO_AR}: ${hostPorta} não completou a conexão em ${this.connectTimeout}ms`));
+        }
+      }, this.connectTimeout);
+      req.on('socket', (socket) => {
+        const pronto = () => { conectou = true; clearTimeout(timerConexao); };
+        if (!socket.connecting && socket.encrypted && !socket.pending) pronto();
+        else socket.once('secureConnect', pronto);
+      });
+      req.on('close', () => clearTimeout(timerConexao));
+      // Se o socket estourar antes do handshake (agente injetado com timeout próprio), é
+      // falta de conexão, não busca lenta.
+      req.setTimeout(this.timeout, () => req.destroy(new Error(conectou
+        ? `Timeout após ${this.timeout}ms: ${url}`
+        : `${FORA_DO_AR}: ${hostPorta} não completou a conexão (socket sem resposta antes do handshake)`)));
+      req.on('error', (err) => {
+        if (/^(ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ECONNRESET)$/.test(err.code) && !conectou) {
+          return reject(new Error(`${FORA_DO_AR}: ${hostPorta} recusou a conexão (${err.code})`));
+        }
+        reject(err);
+      });
       req.end();
     }).catch((err) => {
       if (attempt < this.retries) {
-        const delay = 3000 * (attempt + 1);
+        const delay = this.retryDelayMs * (attempt + 1);
         this.log(`Retry ${attempt + 1}/${this.retries} em ${delay}ms: ${err.message}`);
         return new Promise((r) => setTimeout(r, delay)).then(() => this._get(url, attempt + 1, binario));
       }
@@ -308,5 +352,6 @@ CARFNavigator.PDF_BASE = PDF_BASE;
 CARFNavigator.ROWS_MAX = ROWS_MAX;
 CARFNavigator.RANGE_DATA_SADIO = RANGE_DATA_SADIO;
 CARFNavigator.FACETS = FACETS;
+CARFNavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = CARFNavigator;

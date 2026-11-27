@@ -5,6 +5,16 @@
 **sem captcha em etapa nenhuma**.
 Medição completa em [`human-codegen/TCEBA/01-jurisprudencia/`](human-codegen/TCEBA/01-jurisprudencia/).
 
+> ⚠️ **27/11/2026: a busca está fora do ar do lado do tribunal.** `obterDecisoes` responde
+> **HTTP 500** `AmbienteException` ("Problemas técnicos impediram a execução da ação
+> solicitada"; noutras noites, a página de erro do Tomcat) para termo e para número, com
+> `qtRegistros=200` (o do portal) ou 5000 — e **a própria tela do portal, no Chrome, recebe o
+> mesmo 500** (`/jurisprudencia/consulta?termo=nepotismo`). Os combos (`obterColegiados`,
+> `obterConselheiros`) seguem 200 e o cliente JS do portal não mudou: **o pedido está certo,
+> o servidor é que falha**. O crawler repete o mesmo pedido 2 vezes (10 s e 20 s) e então
+> responde `TCE-BA fora do ar: obterDecisoes respondeu HTTP 500 em 3 tentativas ...` (classe
+> Kaizen `portal_fora`). 4xx não é repetido nem chamado de fora do ar.
+
 É instância de **controle externo**, não Judiciário. Para a mesma matéria já
 judicializada o caminho é `tjba` (estadual) ou `trf1` (federal).
 
