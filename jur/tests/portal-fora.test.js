@@ -1,6 +1,8 @@
 // Navigators de API direta que distinguem "portal do tribunal fora do ar" de "busca lenta" e de
 // "pedido nosso errado": CARF (host que não completa a conexão) e TCE-BA (HTTP 5xx persistente).
 // Tudo offline: servidor local para o CARF, `_getJson` trocado para o TCE-BA.
+// O CARF fala com a API nova (`_req`, POST /api/busca) desde 28/11/2026 — o que estes testes
+// cobrem é a camada de conexão, que não mudou: conectar é um prazo, responder é outro.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const net = require('node:net');
@@ -23,7 +25,7 @@ test('CARF: host que nao completa a conexao vira "CARF fora do ar", sem esperar 
   try {
     const nav = new CARFNavigator({ connectTimeout: 200, timeout: 30000, retries: 1, retryDelayMs: 1 });
     const t0 = Date.now();
-    await assert.rejects(nav._get(`https://127.0.0.1:${mudo.porta}/solr/acordaos2/browse?q=x`),
+    await assert.rejects(nav._req(`https://127.0.0.1:${mudo.porta}/api/busca`, { corpo: { texto: 'x' } }),
       /^Error: CARF fora do ar: 127\.0\.0\.1:\d+ não completou a conexão em 200ms$/);
     assert.ok(Date.now() - t0 < 5000, 'desistiu pelo connectTimeout, nao pelo timeout de 30 s');
   } finally { await mudo.fechar(); }
@@ -34,7 +36,7 @@ test('CARF: conexao recusada vira "CARF fora do ar" com o codigo', async () => {
   const porta = mudo.porta;
   await mudo.fechar(); // porta livre: ninguem escuta
   const nav = new CARFNavigator({ connectTimeout: 2000, retries: 0 });
-  await assert.rejects(nav._get(`https://127.0.0.1:${porta}/x`), /CARF fora do ar: 127\.0\.0\.1:\d+ recusou a conexão \(ECONNREFUSED\)/);
+  await assert.rejects(nav._req(`https://127.0.0.1:${porta}/x`, {}), /CARF fora do ar: 127\.0\.0\.1:\d+ recusou a conexão \(ECONNREFUSED\)/);
 });
 
 const AMBIENTE = '{"type":"br.gov.ba.cedasc.api.exception.AmbienteException","message":"Problemas técnicos impediram a execução da ação solicitada. Por favor, entre em contato com o suporte técnico."}';

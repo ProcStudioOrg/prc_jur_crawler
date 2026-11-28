@@ -1,15 +1,15 @@
 # CLAUDE-CARF — Conselho Administrativo de Recursos Fiscais
 
-**Status: 🟢 OK (API direta, sem browser).** Mapeado em 27/07/2026.
+**Status: 🟢 OK (API direta, sem browser).** Mapeado em 27/07/2026; **remapeado em 28/11/2026**.
 
-> ⚠️ **27/11/2026: o host do Solr está fora do ar.** A sentinela falha toda noite desde
-> 04/11/2026. `acordaos.economia.gov.br` resolve (161.148.116.16); a porta 80 só devolve o
-> 302 do BigIP para a 443, e a **443 não completa a conexão** do Brasil (debian2 e H2) e é
-> **recusada** (`ECONNREFUSED`) de fora. O portal `carf.economia.gov.br` continua apontando a
-> "Nova Pesquisa de Acórdãos" para esse mesmo endereço: **não é mudança de URL nem bloqueio
-> do nosso IP**. O crawler responde `CARF fora do ar: ... não completou a conexão em 15000ms`
-> (classe Kaizen `portal_fora`) em ~80 s. A interface antiga JSF (abaixo) responde 200, mas
-> não é mapeada. Reteste a 443 antes de investigar qualquer outra coisa.
+> ⚠️ **28/11/2026: a base mudou de porta.** O Solr público
+> (`/solr/acordaos2/browse`), usado até a 1.5.1, **responde HTTP 404** — e com ele
+> morreram `/solr/acordaos2/select` e `/solr/admin/cores`. A raiz do host passou a
+> servir o SPA novo **"Pesquisa de Acórdãos do CARF" (VER)**, que fala com uma
+> **camada-API no mesmo host** (`/api/*`). O crawler foi reescrito para essa API.
+> O que a sentinela viu de 04 a 27/11/2026 (`CARF fora do ar: ... não completou a
+> conexão`) era a troca em andamento: o host voltou, mas só com o caminho novo.
+> **Se voltar a falhar, cheque primeiro se `/api/capacidades` responde 200.**
 
 A **primeira instância administrativa do repo depois do TCU**: o CARF é a 2ª instância
 do contencioso administrativo tributário federal (processo administrativo fiscal — PAF),
@@ -19,26 +19,30 @@ Federal (aí é `trf*`).
 
 ## Escopo
 
-- **580.565 documentos** (27/07/2026), acórdãos **e** resoluções do CARF e dos antigos
+- **588.726 documentos** (28/11/2026), acórdãos **e** resoluções do CARF e dos antigos
   Conselhos de Contribuintes (1º/2º/3º CC, pré-2009) + Câmara Superior de Recursos
-  Fiscais (CSRF). Anos de sessão de ~1993 a hoje (com lixo — ver ressalva 7).
-- **Base viva**: sessões de julho/2026 já indexadas.
+  Fiscais (CSRF). Anos de sessão de ~1993 a hoje.
+- **Base viva**: sessões de **29/10/2026** já indexadas.
 - Instância única — não há "1º grau" aqui (as decisões das DRJs não entram).
 - **Súmulas CARF NÃO estão nesta base** (página estática:
   carf.economia.gov.br/jurisprudencia/sumulas-carf).
 
-## A porta é o próprio Solr — e é oficial
+## A porta é a API do VER — e é oficial
 
-A "Nova Pesquisa de Acórdãos" do portal do CARF é um **302 direto para a UI do Solr**
-(`/solr/acordaos2/browse`). O crawler usa o MESMO handler com `wt=json` — mesma
-relevância da tela oficial, sem auth, sem cookie, sem captcha, **na busca e no download**.
+O `js/api.js` do site oficial diz, em comentário: *"o navegador só fala com `/api/*`;
+nunca com o Solr"*. É a mesma camada que a tela pública consome: sem auth, sem cookie,
+sem captcha, **na busca e no download**.
 
 ```
-GET https://acordaos.economia.gov.br/solr/acordaos2/browse?q=<termos>&wt=json&rows=N&start=M
+GET  https://acordaos.economia.gov.br/api/capacidades        limites + campos
+POST https://acordaos.economia.gov.br/api/busca              {texto, filtros, datas, ordem,
+                                                              pagina, tamanho, facetas, destaque}
+POST https://acordaos.economia.gov.br/api/sugestoes          {campo, termo}  autocomplete
+GET  https://acordaos.economia.gov.br/documentos/<arquivo>    PDF original (permalink)
 ```
 
-**Ementa completa, dispositivo E inteiro teor (texto do PDF) já vêm no payload da
-busca** — zero request por documento, como TJDFT/TJCE. O PDF original tem permalink
+**Ementa e dispositivo vêm no payload da busca.** O **texto integral NÃO vem mais**
+(ressalva 3): sobraram os `trechos` do destaque e o PDF original, que tem permalink
 público por documento.
 
 ## Exemplos
@@ -46,91 +50,109 @@ público por documento.
 ```bash
 ./bin/jur carf -q "aposentadoria especial" -m 2
 ./bin/jur carf -q '"vale transporte"' -di 01/01/2024 -df 31/12/2024
+./bin/jur carf -q "PLR OR participação nos lucros"      # OU funciona nesta base
 ./bin/jur carf -q "PLR" -s "Câmara Superior de Recursos Fiscais"   # só a CSRF
-./bin/jur carf -q "omissão de receitas" -ord recentes --full-text
+./bin/jur carf -q "omissão de receitas" -ord recentes --full-text  # + trechos do destaque
 ./bin/jur carf -n 13890.000160/2006-17          # consulta por processo (Checker)
 ./bin/jur carf --decisao 2802-000.639           # consulta por nº do acórdão
 ./bin/jur carf --listar                          # domínio dos filtros com contagens
-./bin/jur carf -q "ágio" -m 1 --fetch-inteiro-teor --pdf   # grava txt + PDF original
+./bin/jur carf -q "ágio" -m 1 --fetch-inteiro-teor   # grava PDF + txt de ementa/decisão
 ```
 
 ## Flags específicas
 
 | Flag | O quê |
 |---|---|
-| `-s, --secao` | Seção de julgamento (7 valores; CSRF = "Câmara Superior de Recursos Fiscais") |
-| `--camara`, `--turma` | Câmara (12) e Turma (77) — strings exatas do facet |
-| `--materia` | Matéria/tributo (126 valores, com lixo — ver ressalva 8) |
-| `-r, --relator` | Relator — string EXATA do facet (use `--listar`) |
+| `-s, --secao` | Seção de julgamento (CSRF = "Câmara Superior de Recursos Fiscais") |
+| `--camara`, `--turma` | Câmara e Turma — strings exatas do facet |
+| `-r, --relator` | Relator — string EXATA do facet (use `--listar`; `/api/sugestoes` ajuda) |
 | `-di/-df` | Data da **sessão** de julgamento |
 | `-dpi/-dpf` | Data de **publicação** (filtro diferente — sessão 2024: 1.022 × publicação 2024: 1.106) |
 | `--decisao` | Consulta direta pelo nº do acórdão/resolução |
-| `--pdf` | Com `--fetch-inteiro-teor`: grava também o PDF original |
+| `--full-text` | Anexa os **trechos do destaque** (não é o inteiro teor — ressalva 3) |
+| `--fetch-inteiro-teor` | Grava o **PDF** (inteiro teor) + `<decisão>-ementa.txt` |
+| `--pdf` | Com `--fetch-inteiro-teor`: grava **só** o PDF |
+| `--materia` | ❌ **extinto** na base nova (ressalva 5) — usar dá erro |
 
-## Ressalvas (todas medidas em 27/07/2026)
+## Ressalvas (todas medidas em 28/11/2026, do h2)
 
-1. **`OU`/`OR` NÃO EXISTE.** O handler aceita `OR` e o IGNORA (mm=100% do edismax):
-   `vale OR transporte` = `vale AND transporte` = 28.655. Para disjunção, rode uma
-   busca por termo e some. O default entre palavras é **E**. Funcionam: `NOT`/`-`,
-   `"frase exata"`, `"frase"~N` (proximidade), `*` (curinga). O crawler avisa quando
-   vê OU/OR na query. ⚠️ Os operadores do "Guia de pesquisa de acórdãos" oficial
-   (`e`, `ou`, `não`, `$`) são da interface ANTIGA (JSF do sincon) — aqui não valem.
-2. **O "PDF" vem embrulhado num dump de Postgres.** O corpo servido começa com a
-   assinatura binária `PGCOPY` (25 bytes antes do `%PDF`, 4 depois do `%%EOF`) —
-   é a coluna bytea servida crua. Leitores de PDF toleram; parser estrito rejeita.
-   O `CARFNavigator` fatia `%PDF`…`%%EOF` e entrega PDF íntegro.
-3. **`conteudo_txt` tem prefixo Tika.** ~600 chars de metadados até o marcador
-   `Conteúdo =>`, e o texto vem cheio de NBSP (`\xa0`) e soft hyphen (`\xad`).
-   O Navigator corta e normaliza — não consuma o campo cru.
-4. **Números SÓ COM MÁSCARA.** Processo `13890.000160/2006-17` e decisão
-   `2802-000.639`; só dígitos devolve **0 em silêncio** (o guia antigo diz que
-   aceita sem — nesta base NÃO). O Checker formata sozinho (17 dígitos → máscara
-   de PAF; 10 dígitos → NNNN-NNN.NNN). **Não é numeração CNJ** (o Checker não usa
-   `src/cnj.js`) e **o DataJud não cobre o CARF** (não é Judiciário).
-5. **Sem campo de tipo de documento.** Acórdão e resolução (30.619) têm o mesmo
-   padrão de número e o mesmo nome de arquivo; a distinção é o prefixo do
-   dispositivo (`ACORDAM` × `RESOLVEM`) — é o que o campo `tipoDocumento` do
-   resultado usa.
-6. **0,3% sem inteiro teor.** 1.551 docs têm `arquivo_indexado_s:N` (texto do PDF
-   não extraído); ementa e dispositivo existem mesmo assim. O crawler avisa.
-7. **Lixo de datas na base.** Doc com ano de sessão **19944** vem primeiro no sort
-   desc; facets com anos-fantasma ("0001", "1200"). Com `-ord recentes` o crawler
-   cerca o range sozinho (`[1970 TO NOW+1YEAR]`).
-8. **Facets sujos.** `materia_s` tem números de processo como valor;
-   `nome_relator_s` tem 4.325 entradas com grafias duplicadas, "Não Informado"
-   (56.614) e "Não se aplica". Filtro exige a string EXATA — use `--listar`.
-9. **Nunca use `/select` para busca textual** (sem `df` = HTTP 400; só serve com
-   query fielded) **nem o nome de shard** que a action do form vaza
-   (`acordaos2_shardN_replica_nM` muda a cada requisição) — sempre o alias
-   `/solr/acordaos2/`.
-10. O 8º facet da tela, "Decisão", é **inútil** (faceta tokens do texto: "de",
-    "por", "votos"…) — não existe como filtro no crawler.
-
+1. **Não existe mais Solr.** Qualquer `/solr/*` = HTTP 404. A API recebe **o que**
+   se quer (campos e valores) e decide **como** consultar: não monte Lucene, não
+   mande `q=`/`fq=`/`wt=json`. Se o conserto futuro voltar a falar Lucene, está errado.
+2. **`OU`/`OR` AGORA FUNCIONA — a ressalva se inverteu.** `vale OR transporte` =
+   **161.624** contra `vale transporte` = **31.039** (E implícito). `"frase exata"`
+   restringe (6.303). Na base antiga (edismax `mm=100%`) o `OR` era aceito e
+   ignorado, e o crawler avisava; esse aviso **saiu**.
+3. **O TEXTO INTEGRAL NÃO VEM MAIS NA BUSCA.** O campo `conteudo` existe e a busca
+   textual casa nele, mas é `card: false`/`exporta: false`: não há rota de documento
+   (`/api/documento/<id>` = 404) nem parâmetro `campos` (= 400 "campo desconhecido").
+   Restaram **(a)** os `trechos` do destaque — os pedaços onde a busca casou, com
+   `<em>` que o Navigator remove — e **(b)** o **PDF**. Consequências práticas:
+   - `--full-text` passou a anexar `trechos`, não `inteiroTeor`;
+   - `--fetch-inteiro-teor` grava o **PDF** e um `<decisão>-ementa.txt` que avisa, no
+     cabeçalho, que o integral está só no PDF;
+   - **cite ementa/dispositivo da resposta**; para citar o corpo do voto, baixe o PDF.
+4. **O "PDF" vem embrulhado num dump de Postgres.** Começa com a assinatura binária
+   `PGCOPY` (25 bytes antes do `%PDF`, 4 depois do `%%EOF`) — a coluna bytea servida
+   crua. O `CARFNavigator` fatia `%PDF`…`%%EOF` e entrega PDF íntegro. Caminho novo:
+   `/documentos/<arquivo_pdf>` (antes `/acordaos2/pdfs/processados/`).
+5. **`materia` morreu.** Não está em `/api/capacidades`: não há filtro de
+   matéria/tributo. O Crawler **recusa** `--materia` com mensagem própria em vez de
+   devolver resultado que ignora o pedido; `materia` sai vazio no resultado.
+6. **Processo aceita sem máscara; DECISÃO não.** A API normaliza o nº de processo
+   (`13890000160200617` e `13890.000160/2006-17` acham 1). Já a decisão **exige**
+   máscara: `2802-000.639` = 1, `2802000639` = **0 em silêncio**. O Checker formata
+   sozinho (17 dígitos → máscara de PAF; 10 dígitos → NNNN-NNN.NNN). **Não é
+   numeração CNJ** (o Checker não usa `src/cnj.js`) e **o DataJud não cobre o CARF**.
+7. **Paginação com teto duplo.** `tamanho` ≤ **100** (`maxTamanho`) e
+   `pagina × tamanho` ≤ **20.000** (`maxOffset`): além disso é HTTP 400
+   `limite_paginacao`. `limitado: true` na resposta = o total passa da janela
+   navegável (o Crawler avisa e para em vez de levar 400).
+8. **`parcial: true`** = a base não concluiu a consulta e o total pode estar
+   incompleto. O Crawler avisa; **não** conclua ausência de julgado com `parcial`.
+9. **Sem campo de tipo de documento.** Acórdão e resolução têm o mesmo padrão de
+   número e o mesmo nome de arquivo; a distinção é o prefixo do dispositivo
+   (`ACORDAM` × `RESOLVEM`) — é o que `tipoDocumento` usa.
+10. **Facets sujos.** `relator` tem grafias duplicadas (a mesma pessoa em caixa alta
+    e mista: "RAYD SANTANA FERREIRA" 883 × "Rayd Santana Ferreira" 369), "Não
+    Informado" e "Não se aplica". Filtro exige a string EXATA — use `--listar` ou
+    `/api/sugestoes`. `arquivo_indexado`/`sem_conteudo` (S/N) seguem como campos de
+    processamento: dizem se a base extraiu o texto do PDF (o que afeta a busca
+    textual), não se o PDF existe.
 11. **Conexão × resposta.** O `CARFNavigator` usa agente HTTPS próprio, sem o
     `timeout: 5000` do `https.globalAgent` do Node 22: com o agente global, um host sem
     resposta derrubava o socket em 5 s com a mensagem enganosa "Timeout após 60000ms".
-    Agora são dois prazos: **15 s para conectar** (`connectTimeout`; estourou ou
-    `ECONNREFUSED` = "CARF fora do ar") e **60 s para responder** (`timeout`; "Timeout após
-    60000ms" = Solr no ar e busca lenta). 3 retentativas em ambos.
+    Agora são dois prazos: **15 s para conectar** (`connectTimeout`; estourou,
+    `ECONNREFUSED`/`ECONNRESET` ou **HTTP 5xx** = `CARF fora do ar` → classe Kaizen
+    `portal_fora`) e **60 s para responder** ("Timeout após 60000ms" = API no ar e
+    busca lenta). 3 retentativas; **4xx não é retentado** (é contrato, não falha de rede).
+12. ⚠️ **Rede:** de 27 a 28/11/2026 a 443 deste host **recusa a conexão da debian2**
+    (`ECONNRESET` no handshake) e **responde normalmente do h2**. O conserto e os
+    testes de 28/11/2026 foram medidos do h2. Antes de concluir "fora do ar", teste
+    de outro ponto de rede.
 
 ## Limites medidos
 
-- `rows` até **10.000** OK; `start` 500.000 OK; paginação **estável** (mesma página
-  3× = idêntica; páginas não se sobrepõem); total **exato** (`numFoundExact:true`).
-- Identidade do julgado: campo `id` do índice. Número citável: `numero_decisao_s`.
-  Permalink: o PDF (`inteiroTeorLink`), público e sem sessão.
+- `tamanho` 100 OK; janela navegável 20.000; paginação **estável** (mesma página 2× =
+  idêntica; páginas não se sobrepõem); `total` exato abaixo da janela.
+- Identidade do julgado: campo `id` do índice. Número citável: `decisao`
+  (`numeroDecisao` no formato do repo). Permalink: o PDF (`inteiroTeorLink`).
 
 ## Arquivos
 
 `src/CARFCrawler.js` + `src/CARFNavigator.js` + `src/CARFChecker.js` +
-`src/CARFTestes.js` (11 testes, `node src/CARFTestes.js`).
-Mapeamento: `human-codegen/CARF/01-consulta-acordaos/`.
+`src/CARFTestes.js` (15 testes, `node src/CARFTestes.js`).
+Mapeamento: `human-codegen/CARF/01-consulta-acordaos/` (API nova em
+`03-api-ver.txt`; os prints do Solr ficam como registro do que havia antes).
 
 ## O que mais existe (não mapeado)
 
+- **`POST /api/exportar`** — CSV/JSON de até 100.000 linhas (`exportMax`), sem o
+  campo `conteudo`. Não usado pelo crawler; é o caminho para extração em massa
+  dentro de um período.
 - **Interface antiga** (JSF): `carf.fazenda.gov.br/sincon/public/pages/
-  ConsultarJurisprudencia/consultarJurisprudenciaCarf.jsf` — ainda no ar (200),
-  mesma base, menos recursos. Módulo secundário.
+  ConsultarJurisprudencia/consultarJurisprudenciaCarf.jsf` — mesma base, menos
+  recursos. Módulo secundário, não mapeado.
 - **Súmulas CARF e Pareceres Vinculantes** — páginas estáticas do portal.
-- API oficial documentada NÃO existe (dados abertos do CARF = PDFs gerenciais;
-  sem Swagger; procurado e registrado em 27/07/2026).
+- API oficial **documentada** não existe: `/api/README.md` (citado em comentário do
+  `estado.js` do site) responde 404. O contrato acima foi medido, não lido.

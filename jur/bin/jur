@@ -970,8 +970,8 @@ program
 
 program
   .command('carf')
-  .description('Search CARF (contencioso administrativo tributario federal) — Solr publico, API direta')
-  .option('-q, --query <text>', 'Search query (Solr: espaco = E implicito, NOT, -, "frase", "frase"~N, *; OR e IGNORADO)')
+  .description('Search CARF (contencioso administrativo tributario federal) — API publica da Pesquisa de Acordaos')
+  .option('-q, --query <text>', 'Search query (espaco = E implicito, OR = OU, NOT, -, "frase", curinga *)')
   .option('-n, --numero <numero>', 'Consulta direta por numero de PROCESSO administrativo fiscal (CARFChecker)')
   .option('--decisao <numero>', 'Consulta direta por numero de DECISAO (acordao/resolucao, ex. 2802-000.639)')
   .option('-di, --data-inicio <date>', 'Data da SESSAO de julgamento — inicio (DD/MM/YYYY)')
@@ -981,13 +981,13 @@ program
   .option('-s, --secao <nome>', 'Secao de julgamento — string exata do facet (use --listar)')
   .option('--camara <nome>', 'Camara — string exata do facet')
   .option('--turma <nome>', 'Turma — string exata do facet')
-  .option('--materia <nome>', 'Materia/tributo — string exata do facet')
+  .option('--materia <nome>', 'EXTINTO na base nova (28/11/2026): o campo materia saiu da API — usar da erro')
   .option('-r, --relator <nome>', 'Relator(a) — string EXATA do facet (dados sujos; use --listar)')
   .option('-ord, --ordenacao <tipo>', 'Sort: relevancia (default), recentes', 'relevancia')
-  .option('--listar', 'Lista o dominio dos filtros (secao, camara, turma, materia, relator, anos) com contagens')
-  .option('--full-text', 'Inclui o inteiro teor no JSON de resultados (ja vem na busca, sem custo extra)')
-  .option('--fetch-inteiro-teor', 'Grava o inteiro teor de cada resultado como .txt')
-  .option('--pdf', 'Com --fetch-inteiro-teor: grava tambem o PDF original (1 GET por documento)')
+  .option('--listar', 'Lista o dominio dos filtros (secao, camara, turma, relator, anos) com contagens')
+  .option('--full-text', 'Inclui os TRECHOS do destaque no JSON (a API nao expoe mais o texto integral)')
+  .option('--fetch-inteiro-teor', 'Grava o PDF (inteiro teor) e o .txt de ementa+decisao de cada resultado')
+  .option('--pdf', 'Com --fetch-inteiro-teor: grava SO o PDF original (1 GET por documento)')
   .option('--output-dir <dir>', 'Directory for downloaded inteiro teor files', './resultados/carf')
   .option('--verificar [amostra]', 'Audit results: re-query N sampled decisoes (default 5)')
   .option('--max-results <number>', 'Maximum total results to collect')
@@ -1028,7 +1028,7 @@ program
       }
 
       log('='.repeat(60));
-      log('CARF Jurisprudencia Crawler — Solr publico (API direta)');
+      log('CARF Jurisprudencia Crawler — API publica da Pesquisa de Acordaos');
       log('='.repeat(60));
       log(`Query: ${opts.query}`);
       log(`Data Sessao: ${opts.dataInicio || '-'} a ${opts.dataFim || '-'}`);
@@ -1040,7 +1040,7 @@ program
 
       const crawler = new CARFCrawler({
         timeout: 60000,
-        // o inteiro teor ja vem na busca: gravar em disco nao custa request extra
+        // os trechos do destaque vem na busca: anexa-los nao custa request extra
         includeFullText: !!opts.fullText || !!opts.fetchInteiroTeor,
         log,
       });
@@ -1065,7 +1065,7 @@ program
 
       log('='.repeat(60));
       log(`Total results collected: ${results.length}`);
-      if (results.totalResults) log(`Total results on server: ${results.totalResults} (exato)`);
+      if (results.totalResults) log(`Total results on server: ${results.totalResults}`);
 
       let verificacao = null;
       if (opts.verificar) {
@@ -1078,8 +1078,9 @@ program
 
       if (opts.fetchInteiroTeor) {
         const outputDir = path.resolve(opts.outputDir);
-        log(`\nGravando inteiro teor de ${results.length} resultados...`);
-        const formats = opts.pdf ? ['txt', 'pdf'] : ['txt'];
+        log(`\nGravando PDF/ementa de ${results.length} resultados...`);
+        // o texto integral saiu da API: o inteiro teor e o PDF, e o .txt leva ementa + decisao
+        const formats = opts.pdf ? ['pdf'] : ['pdf', 'txt'];
         const downloaded = await crawler.fetchInteiroTeorBatch(results, outputDir, { log, formats });
         const successCount = downloaded.filter(r => r.arquivo).length;
         const failCount = downloaded.filter(r => !r.arquivo).length;

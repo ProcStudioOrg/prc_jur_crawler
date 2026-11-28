@@ -1,0 +1,854 @@
+<!DOCTYPE html><html lang="pt-BR" data-theme="light" style="--font-scale: 1; --headerQueryFiltersHeader: 359px;"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pesquisa de Acórdãos do CARF</title>
+  <meta name="description" content="Pesquisa pública de acórdãos do Conselho Administrativo de Recursos Fiscais (CARF).">
+  <link rel="icon" type="image/x-icon" href="img/favicon/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="img/favicon/favicon-16x16.png">
+  <link rel="apple-touch-icon" href="img/favicon/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/fa/fontawesome.min.css">
+  <link rel="stylesheet" href="css/fa/solid.min.css">
+  <link rel="stylesheet" href="css/fa/regular.min.css">
+  <link rel="stylesheet" href="css/typography.css">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/skeleton.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/filters.css">
+  <link rel="stylesheet" href="css/facets.css">
+  <link rel="stylesheet" href="css/results.css">
+  <link rel="stylesheet" href="css/wyswyg.css">
+  <link rel="stylesheet" href="css/ajustes.css">
+  <link rel="stylesheet" href="css/ver.css">
+  <link rel="stylesheet" href="css/view-modes.css">
+</head>
+<body>
+<main class="app-layout">
+
+  <!-- PESQUISA E FILTROS -->
+  <aside class="search-panel">
+    <header class="search-header">
+      <div class="search-header-top">
+        <h1 class="sr-only">Pesquisa de Acórdãos do CARF</h1>
+        <div class="topbar-logo">
+          <img src="img/logo-parceiro-carf.svg" alt="CARF" class="logo" width="69" height="30">
+        </div>
+      </div>
+      <div class="search-header-query">
+        <div class="query-area">
+          <div class="query-card" id="qarea">
+            <div class="section-title section-title--row">
+              <span>Pesquisa</span>
+              <div class="section-title-actions">
+                <button type="button" class="button-icon" id="btn-explain" data-action="toggle-explain" title="Explicar a pesquisa" aria-label="Explicar a pesquisa" aria-expanded="false" aria-controls="explain-panel">
+                  <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="button-icon" data-action="open-help" title="Como pesquisar" aria-label="Ajuda: como pesquisar">
+                  <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+            <div class="explainer-wrap">
+              <div class="explain-panel" id="explain-panel" style="display:none" aria-live="polite"></div>
+              <div class="query-wrap q-glow">
+                <textarea class="q-input" id="qinput" rows="2" maxlength="500" spellcheck="false" autocomplete="off" aria-label="Texto da pesquisa" placeholder="Digite palavras ou use os operadores abaixo..." style=""></textarea>
+                <div class="actions">
+                  <button type="button" class="button-secondary" data-action="toggle-acc" title="Adicionar operador" aria-label="Adicionar operador" aria-expanded="false" aria-controls="acc-body">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>Operador
+                  </button>
+                  <div class="ver-acoes">
+                    <button type="button" class="button-ghost" id="clear-btn" data-action="clear-query" title="Limpar a pesquisa e os filtros">Limpar</button>
+                    <button type="button" class="submit" data-action="run-search">Buscar</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="acc-body" id="acc-body">
+              <div class="tabs-wrap">
+                <div class="tabs" role="tablist" aria-label="Tipos de operador">
+                  <button type="button" class="tab active" role="tab" aria-selected="true" data-action="switch-tab" data-tab="bool">Combinar</button>
+                  <button type="button" class="tab" role="tab" aria-selected="false" data-action="switch-tab" data-tab="text">Texto</button>
+                  <button type="button" class="tab" role="tab" aria-selected="false" data-action="switch-tab" data-tab="field">Campo</button>
+                  <button type="button" class="tab tab-close" data-action="toggle-acc" title="Fechar" aria-label="Fechar o painel de operadores"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                </div>
+                <div id="tab-bool" class="tab-content active">
+                  <div class="ops-grid">
+                  <button type="button" class="op-btn" data-action="insert" data-antes="OR " data-miolo="" data-depois="">
+                    <div class="flex"><div class="op-name">OR</div><span class="op-badge badge-bool">bool</span></div>
+                    <div class="op-desc">um termo ou o outro</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="-" data-miolo="termo" data-depois="">
+                    <div class="flex"><div class="op-name">-termo</div><span class="op-badge badge-bool">bool</span></div>
+                    <div class="op-desc">tira os acórdãos com o termo</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="(" data-miolo="a OR b" data-depois=")">
+                    <div class="flex"><div class="op-name">(grupo)</div><span class="op-badge badge-bool">bool</span></div>
+                    <div class="op-desc">agrupa: (a OR b) c</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="-(" data-miolo="a b" data-depois=")">
+                    <div class="flex"><div class="op-name">-(grupo)</div><span class="op-badge badge-bool">bool</span></div>
+                    <div class="op-desc">tira os que atendem ao grupo</div>
+                  </button>
+                  </div>
+                  <p class="hint">Palavras separadas por espaço já são todas obrigatórias.</p>
+                </div>
+                <div id="tab-text" class="tab-content">
+                  <div class="ops-grid">
+                  <button type="button" class="op-btn" data-action="insert" data-antes="&quot;" data-miolo="frase exata" data-depois="&quot;">
+                    <div class="flex"><div class="op-name">"frase"</div><span class="op-badge badge-text">texto</span></div>
+                    <div class="op-desc">a frase exata</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="&quot;" data-miolo="multa isolada" data-depois="&quot;~5">
+                    <div class="flex"><div class="op-name">"a b"~N</div><span class="op-badge badge-prox">prox</span></div>
+                    <div class="op-desc">palavras a até N de distância</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="" data-miolo="contrib" data-depois="*">
+                    <div class="flex"><div class="op-name">termo*</div><span class="op-badge badge-text">texto</span></div>
+                    <div class="op-desc">começa com (3 letras ou mais)</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="" data-miolo="tex" data-depois="?o">
+                    <div class="flex"><div class="op-name">te?to</div><span class="op-badge badge-text">texto</span></div>
+                    <div class="op-desc">? vale uma letra qualquer</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="" data-miolo="decadencia" data-depois="~">
+                    <div class="flex"><div class="op-name">termo~</div><span class="op-badge badge-text">texto</span></div>
+                    <div class="op-desc">grafia parecida (erro de digitação)</div>
+                  </button>
+                  <button type="button" class="op-btn" data-action="insert" data-antes="" data-miolo="termo" data-depois="^3">
+                    <div class="flex"><div class="op-name">termo^N</div><span class="op-badge badge-boost">boost</span></div>
+                    <div class="op-desc">dá mais peso ao termo (1 a 10)</div>
+                  </button>
+                  </div>
+                </div>
+                <div id="tab-field" class="tab-content">
+                  <div class="ops-grid" id="ops-campos"><button type="button" class="op-btn" data-action="insert" data-antes="processo:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">processo:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Número do processo</div></button><button type="button" class="op-btn" data-action="insert" data-antes="decisao:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">decisao:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Número do acórdão</div></button><button type="button" class="op-btn" data-action="insert" data-antes="secao:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">secao:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Seção</div></button><button type="button" class="op-btn" data-action="insert" data-antes="camara:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">camara:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Câmara</div></button><button type="button" class="op-btn" data-action="insert" data-antes="turma:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">turma:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Turma</div></button><button type="button" class="op-btn" data-action="insert" data-antes="relator:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">relator:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Relator</div></button><button type="button" class="op-btn" data-action="insert" data-antes="ano_sessao:" data-miolo="2020" data-depois=""><div class="flex"><div class="op-name">ano_sessao:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Ano da sessão</div></button><button type="button" class="op-btn" data-action="insert" data-antes="dt_sessao:[" data-miolo="01/01/2020" data-depois=" TO 31/12/2020]"><div class="flex"><div class="op-name">dt_sessao:[ ]</div><span class="op-badge badge-range">intervalo</span></div><div class="op-desc">Data da sessão</div></button><button type="button" class="op-btn" data-action="insert" data-antes="ano_publicacao:" data-miolo="2020" data-depois=""><div class="flex"><div class="op-name">ano_publicacao:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Ano da publicação</div></button><button type="button" class="op-btn" data-action="insert" data-antes="anomes_publicacao:" data-miolo="202001" data-depois=""><div class="flex"><div class="op-name">anomes_publicacao:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Mês da publicação (AAAAMM)</div></button><button type="button" class="op-btn" data-action="insert" data-antes="dt_publicacao:[" data-miolo="01/01/2020" data-depois=" TO 31/12/2020]"><div class="flex"><div class="op-name">dt_publicacao:[ ]</div><span class="op-badge badge-range">intervalo</span></div><div class="op-desc">Data da publicação</div></button><button type="button" class="op-btn" data-action="insert" data-antes="decisao_texto:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">decisao_texto:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Decisão</div></button><button type="button" class="op-btn" data-action="insert" data-antes="arquivo_indexado:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">arquivo_indexado:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Texto extraído (S/N)</div></button><button type="button" class="op-btn" data-action="insert" data-antes="sem_conteudo:&quot;" data-miolo="valor" data-depois="&quot;"><div class="flex"><div class="op-name">sem_conteudo:</div><span class="op-badge badge-text">campo</span></div><div class="op-desc">Sem conteúdo (S/N)</div></button></div>
+                  <p class="hint">Ano e mês também aceitam intervalo: ano_sessao:[2019 TO 2021]. Use * para deixar um lado aberto.</p>
+                </div>
+              </div>
+            </div>
+            <div class="filter-chips" id="chips" aria-label="Filtros aplicados"><span class="filter-chip filter-chip--equals" title="Seção: Câmara Superior de Recursos Fiscais"><span class="filter-chip-label">Seção: Câmara Superior de Recursos Fiscais</span><button type="button" class="filter-chip-remove" aria-label="Remover filtro: Seção: Câmara Superior de Recursos Fiscais">×</button></span><span class="filter-chip filter-chip--range" title="Data da sessão: 01/01/2024 a 31/12/2024"><span class="filter-chip-label">Data da sessão: 01/01/2024 a 31/12/2024</span><button type="button" class="filter-chip-remove" aria-label="Remover filtro: Data da sessão: 01/01/2024 a 31/12/2024">×</button></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="section-title section-title--between filter-search-advanced">
+        <span class="section-title-label">Filtros</span>
+      </div>
+    </header>
+    <!-- div, não <form>: nada é enviado por formulário; a busca vai por script à API (sem sessão nem cookie) -->
+    <div class="search-form" role="search" aria-label="Filtros">
+      <div class="filters" id="filters-root"><div class="filter-section ver-filtros-planos"><div class="filter-section-body open"><div class="filter-grid filter-grid-2"><div class="filter-field"><label class="filter-label" for="flt-processo"><span class="filter-label-text">Número do processo</span></label><div class="filter-input-group"><input type="text" class="filter-input" id="flt-processo" name="processo" autocomplete="off" data-campo="processo" aria-describedby="flt-processo-erro" placeholder="00000.000000/0000-00" style=""></div><p class="filter-erro" role="alert" hidden="" id="flt-processo-erro"></p></div><div class="filter-field"><label class="filter-label" for="flt-decisao"><span class="filter-label-text">Número do acórdão</span></label><div class="filter-input-group"><input type="text" class="filter-input" id="flt-decisao" name="decisao" autocomplete="off" data-campo="decisao" aria-describedby="flt-decisao-erro" placeholder="Ex.: 9101-002.402" style=""></div><p class="filter-erro" role="alert" hidden="" id="flt-decisao-erro"></p></div><div class="filter-field filter-col-span-2"><label class="filter-label" for="flt-relator"><span class="filter-label-text">Relator</span></label><div class="filter-input-group filter-autocomplete"><input type="text" class="filter-input" id="flt-relator" name="relator" autocomplete="off" data-campo="relator" aria-describedby="flt-relator-erro" placeholder="Digite para ver sugestões" role="combobox" aria-expanded="false" aria-autocomplete="list" style=""><ul class="filter-autocomplete-list" role="listbox" aria-label="Sugestões de Relator"></ul></div><p class="filter-erro" role="alert" hidden="" id="flt-relator-erro"></p></div><div class="filter-field"><label class="filter-label" for="flt-camara"><span class="filter-label-text">Câmara</span></label><div class="filter-input-group filter-autocomplete"><input type="text" class="filter-input" id="flt-camara" name="camara" autocomplete="off" data-campo="camara" aria-describedby="flt-camara-erro" placeholder="Digite para ver sugestões" role="combobox" aria-expanded="false" aria-autocomplete="list" style=""><ul class="filter-autocomplete-list" role="listbox" aria-label="Sugestões de Câmara"></ul></div><p class="filter-erro" role="alert" hidden="" id="flt-camara-erro"></p></div><div class="filter-field"><label class="filter-label" for="flt-turma"><span class="filter-label-text">Turma</span></label><div class="filter-input-group filter-autocomplete"><input type="text" class="filter-input" id="flt-turma" name="turma" autocomplete="off" data-campo="turma" aria-describedby="flt-turma-erro" placeholder="Digite para ver sugestões" role="combobox" aria-expanded="false" aria-autocomplete="list" style=""><ul class="filter-autocomplete-list" role="listbox" aria-label="Sugestões de Turma"></ul></div><p class="filter-erro" role="alert" hidden="" id="flt-turma-erro"></p></div><div class="filter-field filter-col-span-2"><span class="filter-label"><span class="filter-label-text">Data da sessão</span></span><div class="filter-date-range"><div class="date-slot"><div class="date-input-wrap"><input type="text" class="filter-input date-text has-date-value" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" autocomplete="off" id="dt-dt_sessao-de-display" aria-label="Data da sessão, de" style=""><button type="button" class="date-pick-btn" title="Abrir calendário" aria-label="Abrir calendário"><i class="fa-regular fa-calendar" aria-hidden="true"></i></button><input type="date" id="dt-dt_sessao-de" aria-label="Data da sessão, de" data-campo="dt_sessao" data-dt-upgraded="1" class="date-native-hidden" tabindex="-1" aria-hidden="true" style=""></div></div><span>até</span><div class="date-slot"><div class="date-input-wrap"><input type="text" class="filter-input date-text has-date-value" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" autocomplete="off" id="dt-dt_sessao-ate-display" aria-label="Data da sessão, até" style=""><button type="button" class="date-pick-btn" title="Abrir calendário" aria-label="Abrir calendário"><i class="fa-regular fa-calendar" aria-hidden="true"></i></button><input type="date" id="dt-dt_sessao-ate" aria-label="Data da sessão, até" data-campo="dt_sessao" data-dt-upgraded="1" class="date-native-hidden" tabindex="-1" aria-hidden="true" style=""></div></div></div></div><div class="filter-field filter-col-span-2"><span class="filter-label"><span class="filter-label-text">Data da publicação</span></span><div class="filter-date-range"><div class="date-slot"><div class="date-input-wrap"><input type="text" class="filter-input date-text" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" autocomplete="off" id="dt-dt_publicacao-de-display" aria-label="Data da publicação, de" style=""><button type="button" class="date-pick-btn" title="Abrir calendário" aria-label="Abrir calendário"><i class="fa-regular fa-calendar" aria-hidden="true"></i></button><input type="date" id="dt-dt_publicacao-de" aria-label="Data da publicação, de" data-campo="dt_publicacao" data-dt-upgraded="1" class="date-native-hidden" tabindex="-1" aria-hidden="true" style=""></div></div><span>até</span><div class="date-slot"><div class="date-input-wrap"><input type="text" class="filter-input date-text" placeholder="dd/mm/aaaa" inputmode="numeric" maxlength="10" autocomplete="off" id="dt-dt_publicacao-ate-display" aria-label="Data da publicação, até" style=""><button type="button" class="date-pick-btn" title="Abrir calendário" aria-label="Abrir calendário"><i class="fa-regular fa-calendar" aria-hidden="true"></i></button><input type="date" id="dt-dt_publicacao-ate" aria-label="Data da publicação, até" data-campo="dt_publicacao" data-dt-upgraded="1" class="date-native-hidden" tabindex="-1" aria-hidden="true" style=""></div></div></div></div><div class="filter-field"><label class="filter-label" for="flt-anomes_publicacao"><span class="filter-label-text">Mês da publicação (AAAAMM)</span></label><div class="filter-input-group"><input type="text" class="filter-input" id="flt-anomes_publicacao" name="anomes_publicacao" autocomplete="off" data-campo="anomes_publicacao" aria-describedby="flt-anomes_publicacao-erro" placeholder="Ex.: AAAAMM, ex.: 201610" style=""></div><p class="filter-erro" role="alert" hidden="" id="flt-anomes_publicacao-erro"></p></div><div class="filter-field"><label class="filter-label" for="flt-decisao_texto"><span class="filter-label-text">Decisão</span></label><div class="filter-input-group"><input type="text" class="filter-input" id="flt-decisao_texto" name="decisao_texto" autocomplete="off" data-campo="decisao_texto" aria-describedby="flt-decisao_texto-erro" placeholder="Ex.: palavras da decisão" style=""></div><p class="filter-erro" role="alert" hidden="" id="flt-decisao_texto-erro"></p></div></div></div></div></div>
+    </div>
+  </aside>
+  <div class="resize-handle" id="rh-search" title="Arrastar para redimensionar">
+    <button type="button" class="facets-toggle" id="search-toggle" title="Fechar/abrir filtros" aria-label="Fechar ou abrir o painel de filtros">
+      <svg id="search-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    </button>
+  </div>
+
+  <section class="results-layout">
+
+    <!-- FACETAS -->
+    <div class="facets-wrap" style="width: 320px; min-width: 320px;">
+      <div class="section-title section-title--between" style="">
+        <span class="section-title-label">Refinar resultados</span>
+      </div>
+      <aside class="facets" aria-label="Refinar resultados">
+        <div class="sk-wrap" style="display: none;">
+          <div class="sk-overlay" id="sk-facets-overlay" style="display: none;">
+            <div class="sk-overlay-msg"><strong id="sk-facets-overlay-title"></strong><span id="sk-facets-overlay-body">As opções de refinamento aparecem depois da busca.</span></div>
+          </div>
+          <div class="sk-facets" id="sk-facets" aria-hidden="true" style="display: none;">
+            <div class="sk-facet-group">
+              <div class="sk sk-facet-title"></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+              <div class="sk sk-facet-more"></div>
+            </div>
+            <div class="sk-facet-group">
+              <div class="sk sk-facet-title"></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+              <div class="sk-facet-item"><div class="sk sk-facet-check"></div><div class="sk sk-facet-label"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="fg-raiz"><section class="fg" aria-label="Seção"><div class="fg-header"><span class="fg-title">Seção</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Seção: Segunda Seção de Julgamento" style=""><span class="fi-label" title="Segunda Seção de Julgamento">Segunda Seção de Julgamento</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">893</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Seção: Segunda Seção de Julgamento"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Seção: Primeira Seção de Julgamento" style=""><span class="fi-label" title="Primeira Seção de Julgamento">Primeira Seção de Julgamento</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">82</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Seção: Primeira Seção de Julgamento"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Seção: Câmara Superior de Recursos Fiscais" style=""><span class="fi-label" title="Câmara Superior de Recursos Fiscais">Câmara Superior de Recursos Fiscais</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">33</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Seção: Câmara Superior de Recursos Fiscais"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Seção: Terceira Seção De Julgamento" style=""><span class="fi-label" title="Terceira Seção De Julgamento">Terceira Seção De Julgamento</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">12</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Seção: Terceira Seção De Julgamento"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Seção: Segundo Conselho de Contribuintes" style=""><span class="fi-label" title="Segundo Conselho de Contribuintes">Segundo Conselho de Contribuintes</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">1</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Seção: Segundo Conselho de Contribuintes"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div></section><section class="fg" aria-label="Câmara"><div class="fg-header"><span class="fg-title">Câmara</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Câmara: 2ª SEÇÃO" style=""><span class="fi-label" title="2ª SEÇÃO">2ª SEÇÃO</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">29</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Câmara: 2ª SEÇÃO"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Câmara: 1ª SEÇÃO" style=""><span class="fi-label" title="1ª SEÇÃO">1ª SEÇÃO</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">3</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Câmara: 1ª SEÇÃO"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Câmara: 3ª SEÇÃO" style=""><span class="fi-label" title="3ª SEÇÃO">3ª SEÇÃO</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">1</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Câmara: 3ª SEÇÃO"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div></section><section class="fg" aria-label="Turma"><div class="fg-header"><span class="fg-title">Turma</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Turma: 2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS" style=""><span class="fi-label" title="2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">29</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Turma: 2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Turma: 1ª TURMA/CÂMARA SUPERIOR REC. FISCAIS" style=""><span class="fi-label" title="1ª TURMA/CÂMARA SUPERIOR REC. FISCAIS">1ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">3</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Turma: 1ª TURMA/CÂMARA SUPERIOR REC. FISCAIS"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Turma: 3ª TURMA/CÂMARA SUPERIOR REC. FISCAIS" style=""><span class="fi-label" title="3ª TURMA/CÂMARA SUPERIOR REC. FISCAIS">3ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">1</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Turma: 3ª TURMA/CÂMARA SUPERIOR REC. FISCAIS"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div></section><section class="fg" aria-label="Relator"><div class="fg-header"><span class="fg-title">Relator</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: LEONAM ROCHA DE MEDEIROS" style=""><span class="fi-label" title="LEONAM ROCHA DE MEDEIROS">LEONAM ROCHA DE MEDEIROS</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">8</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: LEONAM ROCHA DE MEDEIROS"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: RODRIGO MONTEIRO LOUREIRO AMORIM" style=""><span class="fi-label" title="RODRIGO MONTEIRO LOUREIRO AMORIM">RODRIGO MONTEIRO LOUREIRO AMORIM</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">6</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: RODRIGO MONTEIRO LOUREIRO AMORIM"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: MARIO HERMES SOARES CAMPOS" style=""><span class="fi-label" title="MARIO HERMES SOARES CAMPOS">MARIO HERMES SOARES CAMPOS</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">5</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: MARIO HERMES SOARES CAMPOS"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: FERNANDA MELO LEAL" style=""><span class="fi-label" title="FERNANDA MELO LEAL">FERNANDA MELO LEAL</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">3</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: FERNANDA MELO LEAL"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: SHEILA AIRES CARTAXO GOMES" style=""><span class="fi-label" title="SHEILA AIRES CARTAXO GOMES">SHEILA AIRES CARTAXO GOMES</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">3</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: SHEILA AIRES CARTAXO GOMES"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: EDELI PEREIRA BESSA" style=""><span class="fi-label" title="EDELI PEREIRA BESSA">EDELI PEREIRA BESSA</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">2</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: EDELI PEREIRA BESSA"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: LUDMILA MARA MONTEIRO DE OLIVEIRA" style=""><span class="fi-label" title="LUDMILA MARA MONTEIRO DE OLIVEIRA">LUDMILA MARA MONTEIRO DE OLIVEIRA</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">2</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: LUDMILA MARA MONTEIRO DE OLIVEIRA"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Relator: MAURICIO NOGUEIRA RIGHETTI" style=""><span class="fi-label" title="MAURICIO NOGUEIRA RIGHETTI">MAURICIO NOGUEIRA RIGHETTI</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">2</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: MAURICIO NOGUEIRA RIGHETTI"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi hidden"><input type="checkbox" aria-label="Filtrar Relator: MARIA CAROLINA MALDONADO MENDONCA KRALJEVIC" style=""><span class="fi-label" title="MARIA CAROLINA MALDONADO MENDONCA KRALJEVIC">MARIA CAROLINA MALDONADO MENDONCA KRALJEVIC</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">1</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: MARIA CAROLINA MALDONADO MENDONCA KRALJEVIC"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi hidden"><input type="checkbox" aria-label="Filtrar Relator: OSWALDO GONCALVES DE CASTRO NETO" style=""><span class="fi-label" title="OSWALDO GONCALVES DE CASTRO NETO">OSWALDO GONCALVES DE CASTRO NETO</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">1</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Relator: OSWALDO GONCALVES DE CASTRO NETO"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div><button type="button" class="fg-more" aria-expanded="false">Ver mais (2)</button></section><section class="fg" aria-label="Ano da sessão"><div class="fg-header"><span class="fg-title">Ano da sessão</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Ano da sessão: 2024" style=""><span class="fi-label" title="2024">2024</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">33</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Ano da sessão: 2024"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div></section><section class="fg" aria-label="Ano da publicação"><div class="fg-header"><span class="fg-title">Ano da publicação</span></div><div class="fg-corpo"><label class="fi"><input type="checkbox" aria-label="Filtrar Ano da publicação: 2024" style=""><span class="fi-label" title="2024">2024</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">26</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Ano da publicação: 2024"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label><label class="fi"><input type="checkbox" aria-label="Filtrar Ano da publicação: 2025" style=""><span class="fi-label" title="2025">2025</span><span class="fi-counts"><span class="facet-cnt facet-cnt-p">7</span><button type="button" class="fi-excluir" aria-pressed="false" title="Excluir dos resultados" aria-label="Excluir Ano da publicação: 2025"><i class="fa-solid fa-ban" aria-hidden="true"></i></button></span></label></div></section></div>
+      </aside>
+    </div>
+    <div class="resize-handle" id="rh-facets" title="Arrastar para redimensionar">
+      <button type="button" class="facets-toggle" id="facets-toggle" title="Fechar/abrir facetas" aria-label="Fechar ou abrir o painel de facetas">
+        <svg id="facets-toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+    </div>
+
+    <!-- RESULTADOS -->
+    <section class="results" aria-label="Resultados">
+      <header class="results-header">
+        <div class="section-title section-title--flex">
+          <span>Resultados</span>
+          <label class="ver-ordem">
+            <span class="sr-only">Ordenar por</span>
+            <select id="ordem" class="filter-input" aria-label="Ordenar por"><option value="relevancia:desc">Relevância</option><option value="processo:desc">Número do processo (Z a A)</option><option value="processo:asc">Número do processo (A a Z)</option><option value="decisao:desc">Número do acórdão (Z a A)</option><option value="decisao:asc">Número do acórdão (A a Z)</option><option value="ano_sessao:desc">Ano da sessão (mais recente)</option><option value="ano_sessao:asc">Ano da sessão (mais antiga)</option><option value="dt_sessao:desc">Data da sessão (mais recente)</option><option value="dt_sessao:asc">Data da sessão (mais antiga)</option><option value="ano_publicacao:desc">Ano da publicação (mais recente)</option><option value="ano_publicacao:asc">Ano da publicação (mais antiga)</option><option value="dt_publicacao:desc">Data da publicação (mais recente)</option><option value="dt_publicacao:asc">Data da publicação (mais antiga)</option></select>
+          </label>
+          <div class="result-search-wrapper filter-search-wrapper">
+            <input type="search" class="result-search-input filter-input" id="busca-resultados" placeholder="Procurar nesta página" aria-label="Procurar nos resultados desta página" aria-describedby="rs-info" autocomplete="off" maxlength="100" style="">
+            <button type="button" class="filter-search-clear close-btn" id="busca-resultados-limpar" aria-label="Limpar a procura nos resultados" hidden="">×</button>
+          </div>
+        </div>
+        <div class="rh-actions">
+          <div class="rh-dropdown">
+            <button type="button" class="button-secondary dir" id="btn-baixar" data-action="toggle-baixar" title="Baixar resultados" aria-label="Baixar resultados" aria-expanded="false" aria-controls="baixar-menu">
+              <i class="fa-solid fa-download" aria-hidden="true"></i>
+              <svg class="chevron-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="a11y-menu a11y-menu--single baixar-menu" id="baixar-menu">
+              <div class="a11y-section-title">Esta página</div>
+              <p class="baixar-nota" id="baixar-pagina-info"></p>
+              <div class="baixar-formatos">
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="pagina" data-formato="csv">CSV</button>
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="pagina" data-formato="json">JSON</button>
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="pagina" data-formato="xml">XML</button>
+              </div>
+              <div class="a11y-divider"></div>
+              <div class="a11y-section-title">Toda a pesquisa</div>
+              <p class="baixar-nota" id="baixar-tudo-nota">Todos os campos, até 100.000 acórdãos, por período de sessão de até 100 anos.</p>
+              <div class="baixar-periodo">
+                <label>De <input type="date" id="exp-de" class="filter-input" style=""></label>
+                <label>Até <input type="date" id="exp-ate" class="filter-input" style=""></label>
+              </div>
+              <div class="baixar-formatos">
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="tudo" data-formato="csv">CSV</button>
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="tudo" data-formato="json">JSON</button>
+                <button type="button" class="button-secondary" data-action="baixar" data-escopo="tudo" data-formato="xml">XML</button>
+              </div>
+              <p class="baixar-status" id="baixar-status" role="status"></p>
+            </div>
+          </div>
+          <div class="rh-dropdown">
+            <button type="button" class="button-secondary dir" id="btn-visao" data-action="toggle-visao" title="Visualização dos resultados" aria-label="Visualização dos resultados" aria-expanded="false" aria-controls="visao-menu">
+              <i class="fa-regular fa-eye" aria-hidden="true"></i><span class="visao-atual" id="visao-atual">Lista</span>
+              <svg class="chevron-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="a11y-menu a11y-menu--single" id="visao-menu"><div class="a11y-section-title">Visualização</div><button type="button" class="a11y-item active" data-action="set-view" data-view="lista" aria-pressed="true">Lista</button><button type="button" class="a11y-item" data-action="set-view" data-view="tabela" aria-pressed="false">Tabela</button><button type="button" class="a11y-item" data-action="set-view" data-view="json" aria-pressed="false">JSON</button><button type="button" class="a11y-item" data-action="set-view" data-view="xml" aria-pressed="false">XML</button><button type="button" class="a11y-item" data-action="set-view" data-view="csv" aria-pressed="false">CSV</button></div>
+          </div>
+          <div class="rh-dropdown">
+            <button type="button" class="button-secondary dir" id="btn-view" data-action="toggle-campos" title="Campos visíveis nos resultados" aria-label="Campos visíveis nos resultados" aria-expanded="false" aria-controls="campos-menu">
+              <i class="fa-solid fa-list-ul" aria-hidden="true"></i>
+              <span id="campos-badge" class="btn-fld-badge" title="7 campos ocultos">-7</span>
+              <svg class="chevron-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="a11y-menu a11y-menu--single fld-menu--inline campos-menu" id="campos-menu"><div class="fld-menu-head"><strong>Campos visíveis</strong><span class="fld-actions"><button type="button">Todos</button><button type="button">Nenhum</button></span></div><div class="fld-group-items"><div class="fld-item"><input type="checkbox" id="fld-processo" style=""><label for="fld-processo" title="Número do processo">Número do processo</label></div><div class="fld-item"><input type="checkbox" id="fld-decisao" style=""><label for="fld-decisao" title="Número do acórdão">Número do acórdão</label></div><div class="fld-item"><input type="checkbox" id="fld-secao" style=""><label for="fld-secao" title="Seção">Seção</label></div><div class="fld-item"><input type="checkbox" id="fld-camara" style=""><label for="fld-camara" title="Câmara">Câmara</label></div><div class="fld-item"><input type="checkbox" id="fld-turma" style=""><label for="fld-turma" title="Turma">Turma</label></div><div class="fld-item"><input type="checkbox" id="fld-relator" style=""><label for="fld-relator" title="Relator">Relator</label></div><div class="fld-item"><input type="checkbox" id="fld-ano_sessao" style=""><label for="fld-ano_sessao" title="Ano da sessão">Ano da sessão</label></div><div class="fld-item"><input type="checkbox" id="fld-anomes_sessao" style=""><label for="fld-anomes_sessao" title="Mês da sessão (AAAAMM)">Mês da sessão (AAAAMM)</label></div><div class="fld-item"><input type="checkbox" id="fld-dt_sessao" style=""><label for="fld-dt_sessao" title="Data da sessão">Data da sessão</label></div><div class="fld-item"><input type="checkbox" id="fld-ano_publicacao" style=""><label for="fld-ano_publicacao" title="Ano da publicação">Ano da publicação</label></div><div class="fld-item"><input type="checkbox" id="fld-anomes_publicacao" style=""><label for="fld-anomes_publicacao" title="Mês da publicação (AAAAMM)">Mês da publicação (AAAAMM)</label></div><div class="fld-item"><input type="checkbox" id="fld-dt_publicacao" style=""><label for="fld-dt_publicacao" title="Data da publicação">Data da publicação</label></div><div class="fld-item"><input type="checkbox" id="fld-ementa" style=""><label for="fld-ementa" title="Ementa">Ementa</label></div><div class="fld-item"><input type="checkbox" id="fld-decisao_texto" style=""><label for="fld-decisao_texto" title="Decisão">Decisão</label></div><div class="fld-item"><input type="checkbox" id="fld-arquivo_indexado" style=""><label for="fld-arquivo_indexado" title="Texto extraído (S/N)">Texto extraído (S/N)</label></div><div class="fld-item"><input type="checkbox" id="fld-sem_conteudo" style=""><label for="fld-sem_conteudo" title="Sem conteúdo (S/N)">Sem conteúdo (S/N)</label></div><div class="fld-item"><input type="checkbox" id="fld-arquivo_pdf" style=""><label for="fld-arquivo_pdf" title="Nome do arquivo PDF">Nome do arquivo PDF</label></div><div class="fld-item"><input type="checkbox" id="fld-pdf" style=""><label for="fld-pdf" title="Link do PDF">Link do PDF</label></div><div class="fld-item"><input type="checkbox" id="fld-trechos" style=""><label for="fld-trechos" title="Trechos do conteúdo">Trechos do conteúdo</label></div></div><p class="fld-nota">Vale para a lista, a tabela, o JSON, o XML, o CSV e o download da página.</p></div>
+          </div>
+          <div class="rh-dropdown">
+            <button type="button" class="button-secondary dir" id="btn-a11y" data-action="toggle-a11y" title="Tema e tamanho do texto" aria-label="Tema e tamanho do texto" aria-expanded="false">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+              <svg class="chevron-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <div class="a11y-menu a11y-menu--single" id="a11y-menu">
+              <div class="a11y-section-title">Tema</div>
+              <button type="button" class="a11y-item active" data-action="set-theme" data-theme="light">Claro</button>
+              <button type="button" class="a11y-item" data-action="set-theme" data-theme="dark">Escuro</button>
+              <div class="a11y-divider"></div>
+              <div class="a11y-section-title">Tamanho do texto</div>
+              <div class="a11y-font-scale">
+                <button type="button" class="a11y-item a11y-font-btn" data-action="set-font" data-scale="0.9" aria-label="Texto menor">A-</button>
+                <button type="button" class="a11y-item a11y-font-btn active" data-action="set-font" data-scale="1" aria-label="Texto normal">A</button>
+                <button type="button" class="a11y-item a11y-font-btn" data-action="set-font" data-scale="1.15" aria-label="Texto maior">A+</button>
+                <button type="button" class="a11y-item a11y-font-btn" data-action="set-font" data-scale="1.3" aria-label="Texto muito maior">A++</button>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="button-secondary" data-action="open-help" title="Como pesquisar" aria-label="Ajuda: como pesquisar">
+            <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="results-sk-wrap">
+        <div class="sk-wrap" id="sk-results-wrap" style="display: none;">
+          <div class="sk-overlay" id="sk-results-overlay" style="display: none;">
+            <div class="sk-overlay-msg"><img src="img/lupa.svg" class="lupa" alt="" width="60" height="50"><strong id="sk-results-overlay-title">Vamos começar uma busca?</strong><span id="sk-results-overlay-body">Digite palavras na caixa de pesquisa ou use os filtros, e clique em Buscar.</span></div>
+          </div>
+          <div class="sk-results" id="sk-results" aria-hidden="true">
+            <div class="sk-card"><div class="sk-card-row"><div class="sk sk-line sk-line-lg sk-w-30"></div><div class="sk sk-badge sk-badge-md"></div></div><div class="sk sk-line sk-line-sm sk-w-70"></div><div class="sk sk-line sk-line-sm sk-w-full"></div><div class="sk sk-line sk-line-sm sk-w-55"></div></div>
+            <div class="sk-card"><div class="sk-card-row"><div class="sk sk-line sk-line-lg sk-w-35"></div><div class="sk sk-badge sk-badge-md"></div></div><div class="sk sk-line sk-line-sm sk-w-60"></div><div class="sk sk-line sk-line-sm sk-w-full"></div><div class="sk sk-line sk-line-sm sk-w-40"></div></div>
+            <div class="sk-card"><div class="sk-card-row"><div class="sk sk-line sk-line-lg sk-w-25"></div><div class="sk sk-badge sk-badge-md"></div></div><div class="sk sk-line sk-line-sm sk-w-70"></div><div class="sk sk-line sk-line-sm sk-w-full"></div><div class="sk sk-line sk-line-sm sk-w-50"></div></div>
+          </div>
+        </div>
+        <section class="results-list" id="results-list" aria-live="off"><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.355</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/13889720217201951_7098163.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.355 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>13889.720217/2019-51</span></span><span class="dc-mtag"><strong>Relator: </strong><span>RODRIGO MONTEIRO LOUREIRO AMORIM</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>20/06/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>16/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Imposto sobre a Renda de Pessoa Física - IRPF
+Ano-calendário: 2017
+
+OMISSÃO DE RENDIMENTOS. RESGATE DE CONTRIBUIÇÕES À PREVIDÊNCIA PRIVADA, PGBL E FAPI. APOSENTADO PORTADOR DE MOLÉSTIA GRAVE. ISENÇÃO. POSSIBILIDADE. DISPENSA DE CONTESTAR E DE RECORRER DA PGFN. LANÇAMENTO CANCELADO.
+O resgate de contribuições vertidas a plano de aposentadoria privada complementar por beneficiário portador de moléstia grave especificada na lei está isento do imposto sobre a renda, sob o entendimento de que o resgate se equipara ao benefício pago pela previdência complementar e, assim, não descaracteriza a natureza jurídica previdenciária da verba.
+O DESPACHO Nº 348/2020/PGFN-ME do Procurador-Geral da Fazenda Nacional aprovou a inclusão do tema na lista com dispensa de contestação e recursos da PGFN.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial do Contribuinte, e no mérito, dar-lhe provimento.
+Sala de Sessões, em 19 de junho de 2024.
+
+Assinado Digitalmente
+Rodrigo Monteiro Loureiro Amorim – Relator
+
+Assinado Digitalmente
+Régis Xavier Holanda – Presidente
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Neste ponto, forçoso concluir que o rendimento recebido por portador de doença grave (relacionada tia lei) a título de <em>aposentadoria</em> complementar instituída em plano de benefícios de entidade de previdência complementar somente está isento do imposto sobre a renda a partir do mês da concessão da <em>aposentadoria</em> pela previdência oficial. …</p><p class="doc-snippet">… Observação: a orientação do STJ não se estende ao pecúlio pago por entidade de previdência privada, quando objeto de antecipação ao próprio contribuinte-participante que esteja recebendo complementação de <em>aposentadoria</em>, ainda que ele seja portador de moléstia grave. Isso porque o referido pecúlio não equivale a proventos de <em>aposentadoria</em>, de modo que não atrai a isenção do art. 6º, XIV, da Lei nº 7.713, de 1988 (AgRg no REsp842.756/DF,   Rel. …</p><p class="doc-snippet">… Neste ponto, forçoso concluir que o rendimento recebido por portador 
+de doença grave (relacionada tia lei) a título de <em>aposentadoria</em> 
+complementar instituída em plano de benefícios de entidade de previdência 
+complementar somente está isento do imposto sobre a renda a partir do 
+mês da concessão da <em>aposentadoria</em> pela previdência oficial. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.330</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/10166720459201317_7106341.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.330 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>10166.720459/2013-17</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MARIO HERMES SOARES CAMPOS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>19/06/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>26/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/01/2008 a 31/12/2008
+RECURSO ESPECIAL DE DIVERGÊNCIA. PRESSUPOSTOS DE ADMISSIBILIDADE. NÃO CONHECIMENTO.
+Não se conhece de Recurso Especial no qual não resta demonstrado o alegado dissídio jurisprudencial, diante da ausência de similitude fática entre o acórdão recorrido e o apontado como paradigma, ou quando não haja identidade das normas interpretadas.</div></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Fazenda Nacional.
+Assinado Digitalmente
+Mário Hermes Soares Campos – Relator
+
+Assinado Digitalmente
+Régis Xavier Holanda – Presidente
+
+Participaram da sessão de julgamento os Conselheiros Mário Hermes Soares Campos (relator), Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Consoante o “Relatório Fiscal”, elaborado pela autoridade fiscal lançadora (e.fls. 
+12/21, constituem fatos geradores das contribuições lançadas as remunerações pagas aos 
+segurados empregados a título de incentivo à <em>aposentadoria</em> por tempo de serviço, em 
+conformidade com o Programa Permanente de <em>Aposentadoria</em> Voluntária Incentivada (PPAVI), 
+instituído pela contribuinte autuada.
+Ainda nos termos do Relatório da fiscalização, após análise do Regulamento 
+específico dos Programas de Incentivo à Demissão/<em>Aposentadoria</em> pagos em 2008, com indicação 
+das rubricas de pagamento em folha e das contas em que foram contabilizados os pagamentos, 
+foram identificados dois tipos de incentivos pagos aos empregados pela autuada, sendo:
+- incentivo Tipo 1, com modalidade de rescisão, correspondente à <em>Aposentadoria</em> 
+por Tempo de Serviço;
+- incentivo Tipo 2, com modalidade de rescisão, correspondente à demissão sem 
+justa causa. …</p><p class="doc-snippet">… Acórdão Recorrido (2402-009.851)
+	Acórdão 9202-006.448
+
+	Ementa:
+CONTRIBUIÇÃO SOCIAL PREVIDENCIÁRIA. PLANO DE 
+<em>APOSENTADORIA</em> INCENTIVADA IMPLANTADO PELO 
+CONTRIBUINTE.
+Os valores pagos por pessoa jurídica aos empregados, 
+a titulo de incentivo à adesão a plano de 
+<em>aposentadoria</em> incentivada, implantado pelo 
+contribuinte, sujeitam-se à incidência de contribuição 
+social previdenciária. …</p><p class="doc-snippet">… RELATÓRIO FISCAL (fls. 12 a 21)
+O fundamento da autuação é a indevida exclusão, da 
+base de cálculo da contribuição previdenciária, das 
+importâncias recebidas a título de incentivo à 
+<em>aposentadoria</em> por tempo de serviço, em 
+conformidade com o Programa Permanente de 
+<em>Aposentadoria</em> Voluntária Incentivada (doravante, 
+apenas PPAVI).
+IMPUGNAÇÃO (fls. 223 a 234)
+O contribuinte apresentou a impugnação em 1/3/2013, 
+em que defende que as verbas PPAVI buscavam 
+estimular a <em>aposentadoria</em> dos empregados que 
+tivessem adquirido o direito, a fim de reduzir a 
+quantidade de empregados com altos salários 
+vinculados à empresa e as despesas com pessoal.
+(...) …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.607</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/10580724681201721_7208882.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.607 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>10580.724681/2017-21</span></span><span class="dc-mtag"><strong>Relator: </strong><span>LUDMILA MARA MONTEIRO DE OLIVEIRA</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>16/12/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>12/02/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/03/2014 a 31/08/2014
+RECURSO ESPECIAL. REQUISITOS DE ADMISSIBILIDADE. SIMILITUDE FÁTICA. INTERPRETAÇÃO DIVERGENTE DA LEI TRIBUTÁRIA. APOSENTADORIA. RECOLHIMENTO CONTRIBUIÇÕES APÓS CONCESSÃO.
+A ausência de similitude fática entre o acórdão recorrido e o paradigma o torna inapto para demonstrar a divergência de interpretação, inviabilizando o conhecimento do recurso.</div></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por maioria de votos, em não conhecer do Recurso Especial da Fazenda Nacional, vencidos os conselheiros Maurício Nogueira Righetti, Sheila Aires Cartaxo Gomes e Marcos Roberto da Silva, que conheciam.
+Assinado Digitalmente
+Ludmila Mara Monteiro de Oliveira – Relatora
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+Participaram da sessão de julgamento os julgadores Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Marcos Roberto da Silva, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Já no acórdão paradigma, os recolhimentos efetuados pelo aposentado se deram, segundo o próprio, para não perder a condição de segurado. Sendo que quando deferida a <em>aposentadoria</em> buscou a restituição dos valores, o que lhe foi negado. 
+		 Todavia, se observa que em ambos os julgados se tratavam de recolhimentos efetuados espontaneamente após pedido de <em>aposentadoria</em>, onde o acórdão recorrido entendeu serem passíveis de restituição e o paradigma decidiu que não. …</p><p class="doc-snippet">… Em ambos os casos há recolhimento de contribuições previdenciárias mesmo após a concessão da <em>aposentadoria</em>. 
+		 No acórdão recorrido, narrado que negativa de restituição estava alicerçada no fato de o “requerente se encontra[r] em atividade, como Representante Comercial Autônomo e como sócio empresário.” …</p><p class="doc-snippet">… Já no acórdão paradigma, os 
+recolhimentos efetuados pelo aposentado se deram, segundo o próprio, para 
+não perder a condição de segurado. Sendo que quando deferida a <em>aposentadoria</em> 
+buscou a restituição dos valores, o que lhe foi negado.
+Todavia, se observa que em ambos os julgados se tratavam de recolhimentos 
+efetuados espontaneamente após pedido de <em>aposentadoria</em>, onde o acórdão 
+recorrido entendeu serem passíveis de restituição e o paradigma decidiu que 
+não. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.620</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/13748720050201186_7202949.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.620 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>13748.720050/2011-86</span></span><span class="dc-mtag"><strong>Relator: </strong><span>FERNANDA MELO LEAL</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>18/12/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>03/02/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Imposto sobre a Renda de Pessoa Física - IRPF
+Ano-calendário: 2007
+
+RECURSO ESPECIAL DA FAZENDA NACIONAL. REQUISITOS. SIMILITUDE. AUSÊNCIA. PROVENTOS DE APOSENTADORIA POR MOLÉSTIA GRAVE. ISENÇAO.
+A ausência de similitude fática entre o acórdão recorrido e o paradigma o torna inapto para demonstrar a divergência de interpretação, inviabilizando o conhecimento do recurso. A apresentação de paradigmas de turmas extraordinárias também não é meio hábil para acolher a admissão de recurso especial.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Fazenda Nacional.
+(assinado digitalmente)
+Liziane Angelotti Meira -  Presidente
+(assinado digitalmente)
+Fernanda Melo Leal – Relatora
+
+Participaram do presente julgamento os conselheiros: Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Marcos Roberto da Silva, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Trata-se de Recurso Especial de Divergência, interposto pela Procuradoria Geral da Fazenda Nacional – PGFN em face do Acórdão nº 2402-006.994 (fls.85/92), assim ementado: 
+		 ASSUNTO: IMPOSTO SOBRE A RENDA DE PESSOA FÍSICA IRPF 
+		 Ano-calendário: 2007 
+		 PROVENTOS DE <em>APOSENTADORIA</em> POR MOLÉSTIA GRAVE. ISENÇAO.
+		 Para ser beneficiado com o Instituto da Isenção, os rendimentos devem atender a dois pré-requisitos legais: ter a natureza de proventos de <em>aposentadoria</em> e o contribuinte ser portador de moléstia grave, discriminada em lei, reconhecido por Laudo Médico Pericial de Órgão Médico Oficial. …</p><p class="doc-snippet">… De outra banda, o paradigma acostado entendeu que o contribuinte aposentado e portador de moléstia grave reconhecida em laudo médico pericial de órgão oficial terá o benefício da isenção do imposto de renda sobre seus proventos de <em>aposentadoria</em>. Para o paradigma é indispensável a comprovação da moléstia através de laudo pericial emitido por serviço médico oficial, da União, dos Estados, do Distrito Federal e dos Municípios, fazendo ainda referência ao entendimento das Súmulas do CARF n.º 43 e 63. …</p><p class="doc-snippet">… RELATÓRIO
+Trata-se de Recurso Especial de Divergência, interposto pela Procuradoria Geral da 
+Fazenda Nacional – PGFN em face do Acórdão nº 2402-006.994 (fls.85/92), assim ementado:
+ASSUNTO: IMPOSTO SOBRE A RENDA DE PESSOA FÍSICA IRPF
+Ano-calendário: 2007
+PROVENTOS DE <em>APOSENTADORIA</em> POR MOLÉSTIA GRAVE. ISENÇAO.
+Para ser beneficiado com o Instituto da Isenção, os rendimentos devem atender a 
+dois pré-requisitos legais: ter a natureza de proventos de <em>aposentadoria</em> e o 
+contribuinte ser portador de moléstia grave, discriminada em lei, reconhecido por 
+Laudo Médico Pericial de Órgão Médico Oficial. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.414</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16682720826201834_7158165.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.414 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16682.720826/2018-34</span></span><span class="dc-mtag"><strong>Relator: </strong><span>LEONAM ROCHA DE MEDEIROS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>20/08/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>07/11/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/01/2014 a 31/12/2014
+PROCESSO ADMINISTRATIVO FISCAL. RECURSO ESPECIAL DE DIVERGÊNCIA. CONHECIMENTO.
+Deve ser conhecido o Recurso Especial de Divergência, objetivando uniformizar dissídio jurisprudencial, quando atendidos os pressupostos processuais e a norma regimental.
+GRATIFICAÇÃO CONTINGENTE. HABITUALIDADE. PERCENTUAL SOBRE SALÁRIO. NATUREZA JURÍDICA SALARIAL.
+A parcela “gratificação contingente”, paga com habitualidade, integra o salário-de-contribuição de contribuição previdenciária e de terceiro.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial do Contribuinte, e no mérito, por maioria de votos, negar-lhe provimento. Vencido o conselheiro Leonam Rocha de Medeiros (relator), que dava provimento. Designada para redigir o voto vencedor a conselheira Fernanda Melo Leal.
+
+Assinado Digitalmente
+Leonam Rocha de Medeiros – Relator
+
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Assinado Digitalmente
+Fernanda Melo Leal – Redatora designada
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… DEFERIDOS POR NORMA COLETIVA A EMPREGADOS DA ATIVA. NATUREZA JURÍDICA NÃO SALARIAL. NÃO INTEGRAÇÃO NA COMPLEMENTAÇÃO DE <em>APOSENTADORIA</em>.
+		 As parcelas gratificação contingente e (...), concedidas por força de acordo coletivo a empregados da Petrobras em atividade, pagas de uma única vez, não integram a complementação de <em>aposentadoria</em>. …</p><p class="doc-snippet">… PREVISTAS EM NORMA COLETIVA A EMPREGADOS DA ATIVA. NATUREZA JURÍDICA NÃO SALARIAL. NÃO INTEGRAÇÃO NA COMPLEMENTAÇÃO DE <em>APOSENTADORIA</em>.
+		 Segundo a diretriz fixada na Orientação Jurisprudencial Transitória nº 64 da SbDI-1 do TST, as parcelas gratificação contingente e (...), concedidas por força de acordo coletivo a empregados da Petrobras em atividade, pagas de uma única vez, não integram a complementação de <em>aposentadoria</em>. …</p><p class="doc-snippet">… PREVISTAS 
+EM NORMA COLETIVA A EMPREGADOS DA ATIVA. NATUREZA JURÍDICA NÃO 
+SALARIAL. NÃO INTEGRAÇÃO NA COMPLEMENTAÇÃO DE <em>APOSENTADORIA</em>.
+Segundo a diretriz fixada na Orientação Jurisprudencial Transitória nº 64 da SbDI-
+1 do TST, as parcelas gratificação contingente e (...), concedidas por força de 
+acordo coletivo a empregados da Petrobras em atividade, pagas de uma única 
+vez, não integram a complementação de <em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.137</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/19515720513201120_7060500.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.137 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>19515.720513/2011-20</span></span><span class="dc-mtag"><strong>Relator: </strong><span>SHEILA AIRES CARTAXO GOMES</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>27/02/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>02/05/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">ASSUNTO: CONTRIBUIÇÕES SOCIAIS PREVIDENCIÁRIAS
+Período de apuração: 01/01/2006 a 31/12/2006
+PROCESSO ADMINISTRATIVO FISCAL. RECURSO ESPECIAL DE DIVERGÊNCIA. PRESSUPOSTOS DE ADMISSIBILIDADE. NÃO CONHECIMENTO.
+A divergência interpretativa somente resta demonstrada quando, em face de situações fáticas similares, são adotadas soluções diversas.
+ABONO NÃO ÚNICO PREVISTO EM ACORDO COLETIVO DE TRABALHO. INCIDÊNCIA DE CONTRIBUIÇÕES PREVIDENCIÁRIAS. INAPLICABILIDADE DO ATO DECLARATÓRIO PGFN N° 16, DE 2011.
+A importância paga, devida ou creditada aos segurados empregados a título de abonos não expressamente desvinculados do salário, por força de lei, integra a base de cálculo das contribuições para todos os fins e efeitos, nos termos do artigo 28, I, da Lei nº 8.212/91, com a redação dada pela Lei nº 9.528/97.
+O Ato Declaratório PGFN n° 16, de 2011, não é aplicável à abono não único, previsto em Acordo Coletivo de Trabalho, pelo que tais verbas integram a base de cálculo das contribuições previdenciárias.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Acordam os membros do colegiado, por unanimidade de votos, em conhecer parcialmente do recurso, apenas da matéria e) Não Incidência das Contribuições Previdenciárias Sobre Abono ACT  Rubrica 233, e no mérito, negar-lhe provimento. Votaram pelas conclusões os conselheiros Leonam Rocha de Medeiros, Fernanda Melo Leal e Ludmila Mara  Monteiro de Oliveira.
+(documento assinado digitalmente)
+Régis Xavier Holanda  Presidente em Exercício
+(documento assinado digitalmente)
+Sheila Aires Cartaxo Gomes  Relatora
+
+Participaram do presente julgamento os Conselheiros: Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Regis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… No acórdão recorrido, a denominada �indenização estabilidade� era prevista em Convenção Coletiva de Trabalho � CCT e paga aos empregados que, próximos à <em>aposentadoria</em>, fossem demitidos, desde que comprovassem essa situação.
+O Relatório Fiscal (fls. 1125/1145) informa que o contribuinte esclareceu que o valor se referia a uma garantia de rendimentos que o empregado possuía na fase que precede a <em>aposentadoria</em>, correspondente ao período de 12 meses. …</p><p class="doc-snippet">… Ou seja, no caso do acórdão recorrido, o valor só seria pago na hipótese de o empregado ser demitido por iniciativa da empresa dentro dos doze meses que precedessem a <em>aposentadoria</em>, ao passo que no paradigma, o valor era pago aos empregados que saíssem da empresa por <em>aposentadoria</em> ou que fossem demitidos por iniciativa da empresa, independente de estarem próximos à <em>aposentadoria</em> ou não. …</p><p class="doc-snippet">… Ou seja, no caso do acórdão recorrido, o valor só seria pago na hipótese de o 
+empregado ser demitido por iniciativa da empresa dentro dos doze meses que precedessem a 
+<em>aposentadoria</em>, ao passo que no paradigma, o valor era pago aos empregados que saíssem da 
+empresa por <em>aposentadoria</em> ou que fossem demitidos por iniciativa da empresa, independente de 
+estarem próximos à <em>aposentadoria</em> ou não. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.611</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/19515003727201057_7271551.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.611 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>19515.003727/2010-57</span></span><span class="dc-mtag"><strong>Relator: </strong><span>FERNANDA MELO LEAL</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>17/12/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>12/06/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/01/2007 a 31/12/2007
+RECURSO ESPECIAL DO SULEITO PASSIVO DIREITO TRIBUTÁRIO. CONTRIBUIÇÕES PREVIDENCIÁRIAS. PREVIDÊNCIA PRIVADA COMPLEMENTAR. NÃO CONHECIMENTO. REQUISITOS DE ADMISSIBILIDADE. AUSÊNCIA DE SIMILITUDE FÁTICA.
+Não merece ser conhecido o recurso especial interposto contra acordão que não apresente uma situação fática similar. Só deve ser admitido quando houver situações fáticas convergentes e conferir à legislação tributária interpretação divergente da que lhe tenha dado outra Câmara, Turma ou a própria Câmara Superior de Recursos Fiscais, observados os demais requisitos previstos nos arts. 118 e 119 do Regimento Interno do CARF, aprovado pela Portaria MF nº 1.634, de 21 de dezembro de 2023.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Contribuinte.
+Sala de Sessões, em 17 de dezembro de 2024.
+Assinado Digitalmente
+Fernanda Melo Leal – Relator
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Marcos Roberto da Silva, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na inatividade remuneração integral ou o mais próximo possível daquela percebida quando em atividade, de modo a não acarretar uma sensível queda no padrão de vida do empregado/dirigente com o advento da <em>aposentadoria</em>.
+		 Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os empregados (e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à <em>aposentadoria</em>. …</p><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na 
+inatividade remuneração integral ou o mais próximo possível daquela percebida 
+quando em atividade, de modo a não acarretar uma sensível queda no padrão de 
+vida do empregado/dirigente com o advento da <em>aposentadoria</em>.
+Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os empregados 
+(e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a 
+velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à 
+<em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.612</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/19515003728201000_7271552.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.612 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>19515.003728/2010-00</span></span><span class="dc-mtag"><strong>Relator: </strong><span>FERNANDA MELO LEAL</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>17/12/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>12/06/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/01/2007 a 31/12/2007
+
+RECURSO ESPECIAL DO SULEITO PASSIVO DIREITO TRIBUTÁRIO. CONTRIBUIÇÕES PREVIDENCIÁRIAS. PREVIDÊNCIA PRIVADA COMPLEMENTAR. NÃO CONHECIMENTO. REQUISITOS DE ADMISSIBILIDADE. AUSÊNCIA DE SIMILITUDE FÁTICA.
+Não merece ser conhecido o recurso especial interposto contra acordão que não apresente uma situação fática similar. Só deve ser admitido quando houver situações fáticas convergentes e conferir à legislação tributária interpretação divergente da que lhe tenha dado outra Câmara, Turma ou a própria Câmara Superior de Recursos Fiscais, observados os demais requisitos previstos nos arts. 118 e 119 do Regimento Interno do CARF, aprovado pela Portaria MF nº 1.634, de 21 de dezembro de 2023.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Contribuinte.
+Assinado Digitalmente
+Fernanda Melo Leal – Relator
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Participaram da sessão de julgamento os conselheiros Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Marcos Roberto da Silva, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na inatividade remuneração integral ou o mais próximo possível daquela percebida quando em atividade, de modo a não acarretar uma sensível queda no padrão de vida do empregado/dirigente com o advento da <em>aposentadoria</em>.
+		 Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os empregados (e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à <em>aposentadoria</em>. …</p><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na 
+inatividade remuneração integral ou o mais próximo possível daquela percebida 
+quando em atividade, de modo a não acarretar uma sensível queda no padrão de 
+vida do empregado/dirigente com o advento da <em>aposentadoria</em>.
+Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os empregados 
+(e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a 
+velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à 
+<em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.523</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/10830720976201225_7167330.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.523 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>10830.720976/2012-25</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MARIO HERMES SOARES CAMPOS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>15/10/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>25/11/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 01/03/2007 a 31/12/2008
+PLR. FALTA DE PARTICIPAÇÃO DO SINDICATO NA DEFINIÇÃO DAS REGRAS PARA PAGAMENTO DE PLR A DETERMINADA CATEGORIA DE TRABALHADORES. INCIDÊNCIA DE CONTRIBUIÇÕES PREVIDENCIÁRIAS.
+A participação do sindicato  na negociação da PLR  é  norma protetiva do trabalhador e instrumento de garantia, que visa fixação  de critérios justos e impessoais. Assim sendo, não se trata de mera faculdade, mas sim, uma diretriz de cariz compulsória, sendo que a inobservância a tal requisito, considerada isoladamente, já se mostra suficiente para descaracterizar os pagamentos, implicando na incidência de contribuições  sobre os valores envolvidos, mesmo que no acordo coletivo haja previsão para negociação em separado para determinada categoria.
+LICENÇA-PRÊMIO. PAGAMENTO EM PECÚNIA NO CURSO DO CONTRATO DE TRABALHO. INCIDÊNCIA.
+O pagamento de valores a título de conversão da licença prêmio em pecúnia, durante a constância da relação de trabalho, não possui natureza indenizatória. Inaplicável portanto à espécie, o preceito do § 9.⁰, alínea “e”, item 8,  do art. 28 da Lei nº 8.212/1991, que trata de licença-prêmio indenizada.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial da Fazenda Nacional, e no mérito, por maioria de votos, dar-lhe provimento. Vencidos os conselheiros Rodrigo Monteiro Loureiro Amorim, Leonam Rocha de Medeiros e Fernanda Melo Leal, que negavam provimento. Acordam, ainda, por unanimidade de votos, em conhecer do Recurso Especial da Contribuinte, e no mérito, por maioria de votos, negar-lhe provimento. Vencida a conselheira Fernanda Melo Leal, que dava provimento.
+
+Assinado Digitalmente
+MÁRIO HERMES SOARES CAMPOS – Relator
+
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Participaram da sessão de julgamento os Conselheiros: Mário Hermes Soares Campos (relator), Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Fernanda Leal Melo, Ludmila Mara Monteiro de Oliveira e Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… É isenta de contribuição previdenciária a licença-prêmio não gozada paga ao 
+trabalhador em razão de sua <em>aposentadoria</em> ou rescisão do contrato de trabalho.
+O pagamento em pecúnia na vigência do vínculo laboral não caracteriza a isenção.
+CONTRIBUIÇÃO PREVIDENCIÁRIA. CONTRIBUINTES INDIVIDUAIS. …</p><p class="doc-snippet">… Da mesma forma, os entendimentos contidos nas decisões do STJ trazidas  à  
+colação  pelo  próprio  recorrente  também  foram firmados  no  contexto  de  
+verbas  recebidas  por  ocasião  da <em>aposentadoria</em> ou rescisão contratual, senão 
+vejamos:
+STJ, RESP  n°  296597/SP. Segunda Turma. Rel. Min. Francisco Peçanha  Matins,  DJ  
+02.09.2003,  p.  293  TRIBUTÁRIO.  IRPF. …</p><p class="doc-snippet">… As  verbas  pagas  pelo  empregador  a  título  de  abono antiguidade, férias e 
+licenças prêmio, quando da <em>aposentadoria</em> do  empregado  por  tempo  de  
+serviço,  que  não  usufruiu  desses benefícios, têm natureza indenizatória não 
+incidindo sobre elas o imposto de renda. Jurisprudência consolidada da Corte.
+2. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.569</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16327720910201988_7202955.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.569 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16327.720910/2019-88</span></span><span class="dc-mtag"><strong>Relator: </strong><span>LUDMILA MARA MONTEIRO DE OLIVEIRA</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>26/11/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>03/02/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Período de apuração: 19/09/2018 a 19/03/2019
+RECURSO ESPECIAL. REQUISITOS DE ADMISSIBILIDADE. SIMILITUDE FÁTICA. MULTA. COMPENSAÇÃO NÃO HOMOLAGADA. MULTA. §17 DO ART. 74 DA LEI Nº 9.430/1996. INTERPRETAÇÃO DIVERGENTE DA LEI TRIBUTÁRIA.
+Merece ser conhecido o recurso especial interposto contra acórdão que, em situação fática similar, conferir à legislação tributária interpretação divergente da que lhe tenha dado outra Câmara, Turma de Câmara, Turma Especial, Turma Extraordinária ou a própria Câmara Superior de Recursos Fiscais, observados os demais requisitos previstos nos arts. 118 e 119 do Regimento Interno do CARF, aprovado pela Portaria MF nº 1.634, de 21 de dezembro de 2023.
+MULTA ISOLADA 150%. COMPENSAÇÃO NÃO HOMOLAGADA. MULTA. §17 DO ART. 74 DA LEI Nº 9.430/1996. INCONSTITUCIONALIDADE DECLARADA PELO STF. DECISÃO TRANSITADA EM JULGADO.
+O Supremo Tribunal Federal, em acórdão transitado em julgado, declarou a inconstitucionalidade do §17 do artigo 74 da Lei nº 9.430, de 1996, com a fixação da tese de padecer de inconstitucionalidade a multa isolada prevista em lei para incidir diante da mera negativa de homologação de compensação tributária, porquanto não consistiria em ato ilícito apto a propiciar automática penalidade pecuniária.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por maioria de votos, em conhecer do Recurso Especial do Contribuinte. Vencidos os conselheiros Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim e Sheila Aires Cartaxo Gomes, que não conheciam. No mérito, por unanimidade de votos, acordam em dar-lhe provimento.
+Assinado Digitalmente
+Ludmila Mara Monteiro de Oliveira – Relatora
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+Participaram da sessão de julgamento os julgadores Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Marcos Roberto da Silva, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… (f. 605; sublinhas deste voto)
+		 As teses firmadas no bojo do precedente exarado do Pretório Excelso foram duas, cuja temática é alheia ao objeto da presente peça recursal. Confira-se: 
+		 I - O direito à <em>aposentadoria</em> especial pressupõe a efetiva exposição do trabalhador a agente nocivo à sua saúde, de modo que, se o EPI for realmente capaz de neutralizar a nocividade não haverá respaldo constitucional à <em>aposentadoria</em> especial; 
+		 II - Na hipótese de exposição do trabalhador a ruído acima dos limites legais de tolerância, a declaração do empregador, no âmbito do Perfil Profissiográfico Previdenciário (PPP), no sentido da eficácia do Equipamento de Proteção Individual – EPI, não descaracteriza o tempo de serviço especial para <em>aposentadoria</em>. …</p><p class="doc-snippet">… (f. 605; sublinhas deste voto)
+As teses firmadas no bojo do precedente exarado do Pretório Excelso foram 
+duas, cuja temática é alheia ao objeto da presente peça recursal. Confira-se:
+I - O direito à <em>aposentadoria</em> especial pressupõe a efetiva exposição do 
+trabalhador a agente nocivo à sua saúde, de modo que, se o EPI for realmente 
+capaz de neutralizar a nocividade não haverá respaldo constitucional à 
+<em>aposentadoria</em> especial;
+II - Na hipótese de exposição do trabalhador a ruído acima dos limites legais de 
+tolerância, a declaração do empregador, no âmbito do Perfil Profissiográfico 
+Previdenciário (PPP), no sentido da eficácia do Equipamento de Proteção 
+Individual – EPI, não descaracteriza o tempo de serviço especial para 
+<em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9303-014.556</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16327000166200920_7024386.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9303-014.556 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">3ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">3ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16327.000166/2009-20</span></span><span class="dc-mtag"><strong>Relator: </strong><span>OSWALDO GONCALVES DE CASTRO NETO</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>25/01/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>21/02/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">ASSUNTO: NORMAS GERAIS DE DIREITO TRIBUTÁRIO
+Ano-calendário: 2008
+RECEITA BRUTA. ENTIDADES DE PREVIDÊNCIA COMPLEMENTAR.
+O faturamento das entidades de previdência privada, equivalente à receita bruta, compreende a totalidade de suas receitas decorrentes das atividades econômicas do seu objeto social, ou seja, a totalidade das receitas operacionais.
+OBRIGATORIEDADE DE ENTREGA DO DACON/DCTF MENSAL. PARÂMETRO. RECEITA BRUTA. EXCLUSÕES OU DEDUÇÕES PARA APURAÇÃO DAS BASES DE CÁLCULO PIS/COFINS. INAPLICABILIDADE.
+O valor estabelecido como parâmetro para a obrigatoriedade de apresentação da DCTF Mensal na IN/SRF nº 695/2006 (também aplicável ao DACON, conforme art. 2º da IN/SRF nº 590/2005) é a receita bruta da pessoa jurídica, e não a base de cálculo da Cofins de da Contribuição para o PIS/Pasep, sendo inaplicáveis, portanto, as exclusões ou deduções previstas na Lei nº 9.718/98.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do recurso, e, no mérito, por unanimidade de votos, em negar-lhe provimento.
+(documento assinado digitalmente)
+Liziane Angelotti Meira - Presidente
+(documento assinado digitalmente)
+Oswaldo Gonçalves de Castro Neto - Relator
+Participaram do presente julgamento os Conselheiros: Rosaldo Trevisan, Oswaldo Goncalves de Castro Neto, Vinicius Guimaraes, Tatiana Josefovicz Belisario, Gilson Macedo Rosenburg Filho, Alexandre Freitas Costa, Cynthia Elena de Campos (suplente convocado(a)), Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… A divergência trazida à apreciação é em relação ao enquadramento da PREVIBOSCH na exigência da entrega da DCTF Mensal (também aplicável ao DACON, conforme art. 2º da IN/SRF nº 590/2005), prevista na IN/SRF nº 695/2006:
+Art. 3º Ficam obrigadas à apresentação da DCTF Mensal as pessoas jurídicas:
+I - cuja receita bruta auferida no segundo ano-calendário anterior ao período correspondente à DCTF a ser apresentada tenha sido superior a R$ 30.000.000,00 (trinta milhões de reais);
+Alega a recorrente que não auferiu, em 2005 e 2006, receita bruta superior a 30 milhões, pois �a receita bruta, que é a base de cálculo do PIS e da Cofins, pressupõe as exclusões previstas na Lei nº 9.718/98", dentre as quais estão os rendimentos auferidos nas aplicações financeiras destinadas ao pagamento de benefícios e <em>aposentadorias</em>.
+No Acórdão recorrido seguiu-se a sistemática dos recursos repetitivos, sendo-lhe aplicável o decidido no Acórdão (paradigma) nº 3302-010.264, de 15/12/2020 (Processo nº 16327.000162/2009-41), que também foi objeto de Recurso Especial do contribuinte, apelo (dentre vários outros, do mesmo Lote) julgado por esta 3ª Turma da CSRF na Sessão de novembro de 2022, em que foi negado provimento ao Recurso (Acórdão nº 9303-013.556, de relatoria do ilustre Conselheiro Valcir Gassen):
+ASSUNTO: OBRIGAÇÕES ACESSÓRIAS
+Data do fato gerador: 23/12/2008
+RECEITA BRUTA. …</p><p class="doc-snippet">… III - no caso de entidades de previdência privada, abertas e fechadas, osrendimentos auferidos nas aplicações financeiras destinadas ao pagamentode benefícios de <em>aposentadoria</em>, pensão, pecúlio e de resgates;
+As obrigações acessórias não tributam; controlam a tributação.
+E, o valor estabelecido para este controle, no caso da apresentação do DACON/DCTF Mensal ou Semestral, está ligado ao porte da empresa, que é proprocional à receita das suas atividades operacionais. …</p><p class="doc-snippet">… III - no caso de entidades de previdência privada, abertas e fechadas, os 
+rendimentos auferidos nas aplicações financeiras destinadas ao pagamento 
+de benefícios de <em>aposentadoria</em>, pensão, pecúlio e de resgates;
+As obrigações acessórias não tributam; controlam a tributação.
+E, o valor estabelecido para este controle, no caso da apresentação do DACON/DCTF 
+Mensal ou Semestral, está ligado ao porte da empresa, que é proprocional à receita das 
+suas atividades operacionais. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.545</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/11522720546201250_7202933.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.545 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>11522.720546/2012-50</span></span><span class="dc-mtag"><strong>Relator: </strong><span>LEONAM ROCHA DE MEDEIROS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>16/10/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>03/02/2025</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Imposto sobre a Renda de Pessoa Física - IRPF
+Ano-calendário: 2007, 2008, 2009, 2010
+PROCESSO ADMINISTRATIVO FISCAL. RECURSO ESPECIAL DE DIVERGÊNCIA. APTIDÃO DE UM DOS PARADIGMAS. CONHECIMENTO.
+Deve ser conhecido o Recurso Especial, objetivando uniformizar dissídio jurisprudencial, quando um dos dois paradigmas se apresenta apto e se observa o atendimento dos pressupostos processuais e regimentais.
+OMISSÃO DE RENDIMENTOS. DEDUÇÕES INDEVIDAS DE DESPESAS MÉDICAS. INSERÇÃO DE DEPENDENTES. DEDUÇÕES INDEVIDAS COM INSTRUÇÃO. DEDUÇÃO INDEVIDA DE PENSÃO ALIMENTÍCIA. DEDUÇÃO INDEVIDA DE DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA COMPLEMENTAR. FUNDO DE APOSENTADORIA PROGRAMA INDIVIDUAL. DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA COMPLEMENTAR. REITERAÇÃO. MULTA DE OFÍCIO QUALIFICADA. CABIMENTO.
+Tendo a fiscalização logrado êxito em demonstrar que a conduta do sujeito passivo está inserida nos conceitos de sonegação, fraude ou conluio, tal qual descrito nos artigos 71, 72 e 73 da Lei nº 4.502, de 1964, há de ser mantida a sanção pecuniária no percentual de 150%.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial da Fazenda Nacional, e no mérito, por maioria de votos, dar-lhe provimento. Vencido o conselheiro Leonam Rocha de Medeiros (relator) que negava provimento. Designada para redigir o voto vencedor a conselheira Ludmila Mara Monteiro de Oliveira.
+
+Assinado Digitalmente
+Leonam Rocha de Medeiros – Relator
+
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Assinado Digitalmente
+Ludmila Mara Monteiro de Oliveira – Redatora designada
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… DEDUÇÃO 
+INDEVIDA DE DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA 
+COMPLEMENTAR. FUNDO DE <em>APOSENTADORIA</em> PROGRAMA INDIVIDUAL. 
+DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA COMPLEMENTAR. 
+REITERAÇÃO. MULTA DE OFÍCIO QUALIFICADA. CABIMENTO.
+Tendo a fiscalização logrado êxito em demonstrar que a conduta do sujeito 
+passivo está inserida nos conceitos de sonegação, fraude ou conluio, tal 
+qual descrito nos artigos 71, 72 e 73 da Lei nº 4.502, de 1964, há de ser 
+mantida a sanção pecuniária no percentual de 150%. …</p><p class="doc-snippet">… DEDUÇÃO INDEVIDA DE DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA COMPLEMENTAR. FUNDO DE <em>APOSENTADORIA</em> PROGRAMA INDIVIDUAL. DESPESAS COM CONTRIBUIÇÃO PREVIDENCIÁRIA COMPLEMENTAR. REITERAÇÃO. MULTA DE OFÍCIO QUALIFICADA. CABIMENTO. 
+				 Tendo a fiscalização logrado êxito em demonstrar que a conduta do sujeito passivo está inserida nos conceitos de sonegação, fraude ou conluio, tal qual descrito nos artigos 71, 72 e 73 da Lei nº 4.502, de 1964, há de ser mantida a sanção pecuniária no percentual de 150%. …</p><p class="doc-snippet">… Portanto, tratando-se de dedução indevida de dependentes (art. 77, RIR/99), despesas médicas (art. 80 RIR/99), despesas com instrução (art.81 RIR/99), despesas com pensão alimentícia (art. 78 RIR/99), despesas com Contribuição Previdenciária Complementar (art. 74 RIR/99) e ao Fundo de <em>Aposentadoria</em> Programa Individual-FAPI (art.82 RIR/99), lavramos o presente Auto de Infração relativo ao Imposto de Renda Pessoa Física nos anos-calendário de 2006 a 2010, exercícios 2007 a 2011, com base no art. 73 do Decreto 3000, de 26/03/1999 (RIR/99), e de acordo com tabelas de glosa de deduções acima detalhadas. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9101-007.121</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/19515720674201385_7141884.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9101-007.121 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">1ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">1ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>19515.720674/2013-85</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MARIA CAROLINA MALDONADO MENDONCA KRALJEVIC</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>03/09/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>01/10/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Processo Administrativo Fiscal
+Período de apuração: 01/01/2009 a 31/12/2009
+ADMISSIBILIDADE. MULTA E JUROS ISOLADOS. OBRIGATORIEDADE DE RETENÇÃO E RECOLHIMENTO DE IRRF. PLANO ABERTO DE PREVIDÊNCIA COMPLEMENTAR. SIMILITUDE FÁTICA NÃO CARACTERIZADA. AUSÊNCIA DE DIVERGÊNCIA INTERPRETATIVA.
+No exame de admissibilidade do recurso especial, além da tempestividade, do prequestionamento da matéria e dos demais requisitos contidos na legislação, é preciso que haja divergência interpretativa, a ser demonstrada por meio da indicação de até duas decisões por matéria, bem como dos pontos nos paradigmas que divirjam de pontos específicos do acórdão recorrido.
+Tendo em vista que o acórdão recorrido, ao reconhecer a natureza salarial dos aportes realizados em plano aberto de previdência, baseou seu entendimento em circunstâncias fáticas que não estão presentes no acórdão paradigma, não há como se afirmar que os julgadores do paradigma, caso estivessem diante da situação analisada no acórdão recorrido, reformariam o julgado – o que evidencia a ausência de similitude fática entre os acórdãos paradigma e recorrido.
+
+Assunto: Normas Gerais de Direito Tributário
+Período de apuração: 01/01/2009 a 31/12/2009
+MULTA ISOLADA. FALTA DE RETENÇÃO OU RECOLHIMENTO DE IRRF. PENALIDADE COM PREVISÃO LEGAL ESPECÍFICA. POSSIBILIDADE DE EXIGÊNCIA DA FONTE PAGADORA.
+Embora o art. 9° da Lei n° 10.426/2002 faça remissão à multa prevista no inciso I do art. 44 da Lei nº 9.430/2002, se trata de penalidade com previsão legal específica, aplicada à fonte pagadora que, obrigada à retenção e ao recolhimento do imposto, deixa de fazê-lo.
+A exigência da penalidade contida no art. 9° da Lei n° 10.426/2002 da fonte pagadora independe da aplicação da multa prevista do inciso I do art. 44 da Lei nº 9.430/2002 em face do beneficiário do rendimento ou de o principal não mais ser passível de cobrança da fonte pagadora após a data fixada para a entrega da declaração de ajuste anual, no caso de pessoa física, ou a data prevista para o encerramento do período de apuração em que o rendimento for tributado, no caso de pessoa jurídica.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, em: (i) quanto à matéria “caráter previdenciário dos aportes suplementares”, por maioria de votos, não conhecer do Recurso Especial, vencido o Conselheiro Luis Henrique Marotti Toselli que votou pelo conhecimento: e (ii) relativamente à matéria “não incidência de multa isolada”, por maioria de votos, conhecer do recurso, vencidos os Conselheiros Edeli Pereira Bessa e Heldo Jorge dos Santos Pereira Júnior que votaram pelo não conhecimento. No mérito, por unanimidade de votos, acordam em negar provimento ao recurso.
+
+Assinado Digitalmente
+Maria Carolina Maldonado Mendonça Kraljevic  – Relatora
+
+Assinado Digitalmente
+Fernando Brasil de Oliveira Pinto – Presidente
+
+Participaram da sessão de julgamento os julgadores Edeli Pereira Bessa, Luis Henrique Marotti Toselli, Luiz Tadeu Matosinho Machado, Maria Carolina Maldonado Mendonça Kraljevic, Guilherme Adolfo dos Santos Mendes, Heldo Jorge dos Santos Pereira Júnior, Jandir José Dalle Lucca e Fernando Brasil de Oliveira Pinto (Presidente em exercício).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Renato o fato de seus valores serem substanciais em relação aos salários dos dirigentes porque a legislação não estabelece limites de valor para as contribuições patronais; (v) o fato de os aportes de previdência privada terem sido feito em valores substanciais relativamente à remuneração pelo trabalho, embora inferiores a esta, ao contrário do que pretende a r. decisão recorrida na verdade confirma seu caráter de previdência complementar; (vi) a Previdência Privada visa proporcionar a todos os beneficiários na inatividade remuneração integral ou o mais próximo possível daquela percebida quando em atividade, de modo a não acarretar uma sensível queda no padrão de vida do empregado/dirigente com o advento da <em>aposentadoria</em>; (vii) por óbvio o plano deve oferecer aos dirigentes benefícios diferentes daqueles oferecidos aos demais empregados, sob pena de em relação a esses a previdência privada não atingir seus objetivos; (viii) a previdência complementar, como o próprio nome diz, por ser onerosa e facultativa, vocaciona-se a atender trabalhadores de níveis mais altos de remuneração que na ativa têm maior capacidade de poupança, e em relação aos quais a previdência oficial só assegura o recebimento na inatividade de uma pequena parcela da remuneração da ativa; (ix) os planos de Previdência Privada visam proporcionar a todos os beneficiários a possibilidade de obter na inatividade vencimentos em valor próximo aos da época em que estavam na ativa, o que faz com que, para que seja atingida tal finalidade, quanto maior for a remuneração (portanto mais longe – para cima – do “teto” da previdência oficial), mais próximos a tal remuneração devem ser os aportes relativos à previdência complementar; (x) são os dirigentes que possuem maior salário na ativa que mais precisam da complementação de <em>aposentadoria</em> porque são os que mais perdem na inatividade em termos percentuais; (xi) não é relevante o fato apontado pela fiscalização de que ao longo de 2009 “o va …</p><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na inatividade remuneração integral ou o mais próximo possível daquela percebida quando em atividade, de modo a não acarretar uma sensível queda no padrão de vida do empregado/dirigente com o advento da <em>aposentadoria</em>. Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os empregados (e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à <em>aposentadoria</em>. …</p><p class="doc-snippet">… Com efeito, a Previdência Privada visa proporcionar a todos os beneficiários na 
+inatividade remuneração integral ou o mais próximo possível daquela percebida 
+quando em atividade, de modo a não acarretar uma sensível queda no padrão de 
+vida do empregado/dirigente com o advento da <em>aposentadoria</em>. Enfim, o objetivo 
+da <em>aposentadoria</em> complementar é minorar para os empregados (e para seus 
+dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a 
+doença e eventualmente a invalidez e a morte, e que darão origem à 
+<em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.526</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16327721425201255_7167336.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.526 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16327.721425/2012-55</span></span><span class="dc-mtag"><strong>Relator: </strong><span>SHEILA AIRES CARTAXO GOMES</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>15/10/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>25/11/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Contribuições Sociais Previdenciárias
+Data do fato gerador: 01/02/2007, 31/12/2008
+PROCESSO ADMINISTRATIVO FISCAL. RECURSO ESPECIAL. DESATENDIMENTO DE PRESSUPOSTOS. AUSÊNCIA DE SIMILITUDE FÁTICA. NÃO CONHECIMENTO. INCIDÊNCIA DE CONTRIBUIÇÕES SOCIAIS SOBRE OS APORTES EFETUADOS A TÍTULO DE PREVIDÊNCIA COMPLEMENTAR.
+A ausência de similitude fática entre o acórdão recorrido e os paradigmas torna estes inaptos para demonstrar a divergência de interpretação, inviabilizando o conhecimento do recurso.
+PLR. CELEBRAÇÃO DO ACORDO APÓS O INÍCIO DO PERÍODO DE APURAÇÃO.
+Integra o salário-de-contribuição a parcela recebida a título de Participação nos Lucros ou Resultados, quando paga ou creditada em desacordo com lei específica. Constitui requisito legal que as regras do acordo sejam estabelecidas previamente ao exercício a que se referem, já que devem constituir-se em incentivo à produtividade. As regras estabelecidas no decorrer do período de aferição não estimulam esforço adicional.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Acordam os membros do colegiado, por unanimidade de votos, em conhecer parcialmente do Recurso especial do Contribuinte, exceto em relação a matéria d) incidência de Contribuições Sociais sobre os aportes efetuados a título de previdência complementar, e no mérito, na parte conhecida, negar-lhe provimento. Votaram pelas conclusões os conselheiros Rodrigo Monteiro Loureiro Amorim, Leonam Rocha de Medeiros, Fernanda Melo Leal e Ludmila Mara Monteiro de Oliveira.
+
+Assinado Digitalmente
+Sheila Aires Cartaxo Gomes – Relatora
+
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Participaram da sessão de julgamento os conselheiros Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira, Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Cumpre observar que a Previdência Privada visa proporcionar a todos os beneficiários na inatividade remuneração integral ou o mais próximo possível daquela percebida quando em atividade, de modo a não acarretar uma sensível queda no padrão de vida do empregado/dirigente com o advento da <em>aposentadoria</em>. Enfim, o objetivo da <em>aposentadoria</em> complementar é minorar para os trabalhadores (e para seus dependentes) os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a doença e eventualmente a invalidez e a morte, e que darão origem à <em>aposentadoria</em>. …</p><p class="doc-snippet">… Nessas condições, são os dirigentes que possuem maior salário na ativa que mais precisam da complementação de <em>aposentadoria</em> porque são os que mais perdem na inatividade em termos percentuais.
+		 Com efeito, o fato de um empregado poder levar em conta ao ser contratado por uma empresa ou nela permanecer, em vez de migrar para a concorrência ou abrir o próprio negócio, os benefícios não remuneratórios que lhes sejam oferecidos, evidentemente não lhes confere natureza remuneratória, ainda que esses benefícios sejam significativos. …</p><p class="doc-snippet">…  Cumpre observar que a Previdência Privada visa proporcionar a todos os 
+beneficiários na inatividade remuneração integral ou o mais próximo 
+possível daquela percebida quando em atividade, de modo a não acarretar 
+uma sensível queda no padrão de vida do empregado/dirigente com o 
+advento da <em>aposentadoria</em>. Enfim, o objetivo da <em>aposentadoria</em> 
+complementar é minorar para os trabalhadores (e para seus dependentes) 
+os efeitos dos riscos sociais que os atingirão, no caso, a velhice, a doença e 
+eventualmente a invalidez e a morte, e que darão origem à <em>aposentadoria</em> …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.326</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/10166723601201388_7098134.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.326 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>10166.723601/2013-88</span></span><span class="dc-mtag"><strong>Relator: </strong><span>RODRIGO MONTEIRO LOUREIRO AMORIM</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>18/06/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>16/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto">Assunto: Processo Administrativo Fiscal
+Ano-calendário: 2009
+RECURSO ESPECIAL. ART. 67 DO RICARF. COMPROVAÇÃO DE DIVERGÊNCIA. IMPOSSIBILIDADE.
+Somente deve ser conhecido o Recurso Especial de Divergência quando restar comprovado que, em face de situações equivalentes, a legislação de regência foi aplicada de forma divergente por diferentes colegiados.</div></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Fazenda Nacional.
+Sala de Sessões, em 18 de junho de 2024.
+
+Assinado Digitalmente
+Rodrigo Monteiro Loureiro Amorim – Relator
+
+Assinado Digitalmente
+Régis Xavier Holanda – Presidente
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Trata-se de Recurso Especial interposto pela Fazenda Nacional em face do acórdão nº 2202-004.845 (fls. 2115/2141), o qual negou conhecimento ao recurso do contribuinte OI MÓVEL S.A., por intempestividade, enquanto deu parcial provimento ao recurso voluntário dos responsáveis solidários, para afastar a incidência das contribuições previdenciárias, inclusive parte segurado, sobre as rubricas “aviso prévio indenizado”, “incentivo à <em>aposentadoria</em>”, “insuficiência de saldos - mútuos” e sobre os descontos (“divergência entre folhas de pagamentos e GFIP’s).
+		 Os autos foram encaminhados à Procuradoria-Geral da Fazenda Nacional e retornaram com Recurso Especial (fls. 2143/2158), visando rediscutir a matéria de “operação de mútuo - remuneração indireta.”. …</p><p class="doc-snippet">… RELATÓRIO
+Trata-se de Recurso Especial interposto pela Fazenda Nacional em face do acórdão 
+nº 2202-004.845 (fls. 2115/2141), o qual negou conhecimento ao recurso do contribuinte OI 
+MÓVEL S.A., por intempestividade, enquanto deu parcial provimento ao recurso voluntário dos 
+responsáveis solidários, para afastar a incidência das contribuições previdenciárias, inclusive parte 
+segurado, sobre as rubricas “aviso prévio indenizado”, “incentivo à <em>aposentadoria</em>”, “insuficiência 
+de saldos - mútuos” e sobre os descontos (“divergência entre folhas de pagamentos e GFIP’s).
+Os autos foram encaminhados à Procuradoria-Geral da Fazenda Nacional e 
+retornaram com Recurso Especial (fls. 2143/2158), visando rediscutir a matéria de “operação de 
+mútuo - remuneração indireta.”. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.327</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/10166723602201322_7098135.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.327 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>10166.723602/2013-22</span></span><span class="dc-mtag"><strong>Relator: </strong><span>RODRIGO MONTEIRO LOUREIRO AMORIM</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>18/06/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>16/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto">Assunto: Processo Administrativo Fiscal
+Ano-calendário: 2009
+RECURSO ESPECIAL. ART. 67 DO RICARF. COMPROVAÇÃO DE DIVERGÊNCIA. IMPOSSIBILIDADE.
+Somente deve ser conhecido o Recurso Especial de Divergência quando restar comprovado que, em face de situações equivalentes, a legislação de regência foi aplicada de forma divergente por diferentes colegiados.</div></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial da Fazenda Nacional.
+Sala de Sessões, em 18 de junho de 2024.
+
+Assinado Digitalmente
+Rodrigo Monteiro Loureiro Amorim – Relator
+
+Assinado Digitalmente
+Régis Xavier Holanda – Presidente
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Trata-se de Recurso Especial interposto pela Fazenda Nacional em face do acórdão nº 2202-004.846 (fls. 1359/1381), o qual negou conhecimento ao recurso do contribuinte OI MÓVEL S.A., por intempestividade, enquanto deu parcial provimento ao recurso voluntário dos responsáveis solidários, para afastar a incidência das contribuições previdenciárias, inclusive parte segurado, sobre as rubricas “aviso prévio indenizado”, “incentivo à <em>aposentadoria</em>”, “insuficiência de saldos - mútuos” e sobre os descontos (“divergência entre folhas de pagamentos e GFIP’s).
+		 Os autos foram encaminhados à Procuradoria-Geral da Fazenda Nacional e retornaram com Recurso Especial (fls. 1382/1397), visando rediscutir a matéria de “operação de mútuo - remuneração indireta.”. …</p><p class="doc-snippet">… RELATÓRIO
+Trata-se de Recurso Especial interposto pela Fazenda Nacional em face do acórdão 
+nº 2202-004.846 (fls. 1359/1381), o qual negou conhecimento ao recurso do contribuinte OI 
+MÓVEL S.A., por intempestividade, enquanto deu parcial provimento ao recurso voluntário dos 
+responsáveis solidários, para afastar a incidência das contribuições previdenciárias, inclusive parte 
+segurado, sobre as rubricas “aviso prévio indenizado”, “incentivo à <em>aposentadoria</em>”, “insuficiência 
+de saldos - mútuos” e sobre os descontos (“divergência entre folhas de pagamentos e GFIP’s).
+Os autos foram encaminhados à Procuradoria-Geral da Fazenda Nacional e 
+retornaram com Recurso Especial (fls. 1382/1397), visando rediscutir a matéria de “operação de 
+mútuo - remuneração indireta.”. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.232</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16682722211201761_7098138.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.232 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16682.722211/2017-61</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MARIO HERMES SOARES CAMPOS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>17/04/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>16/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">ASSUNTO: CONTRIBUIÇÕES SOCIAIS PREVIDENCIÁRIAS
+Período de apuração: 01/01/2013 a 31/12/2014
+GRATIFICAÇÃO CONTINGENTE. EXPRESSA VINCULAÇÃO AO SALÁRIO. NÃO EVENTUALIDADE. INCIDÊNCIA.
+Incidem contribuições previdenciárias, e as destinadas a outras entidades e fundos, sobre os valores pagos a título de gratificação contingente, expressamente vinculada ao salário, com previsão sistemática de pagamento e condicionada ao exercício das atividades do segurado junto ao sujeito passivo, demonstrando assim, nítida natureza salarial e vinculação à prestação dos serviços.
+MULTAS DE OFÍCIO. LANÇAMENTO. ATIVIDADE VINCULADA.
+A atividade administrativa do lançamento é vinculada e obrigatória, uma vez detectada a ocorrência da situação descrita na lei como necessária e suficiente para ensejar o fato gerador da obrigação tributária, cabe à autoridade tributária proceder ao lançamento, com os devidos acréscimos legais, não havendo permissivo legal que autorize a dispensa do lançamento, uma vez presente a hipótese caracterizadora de sua cobrança.
+MULTAS DE OFÍCIO. SUSPENSÃO DA EXIGIBILIDADE. NECESSIDADE DE OBSERVÂNCIA DOS REQUISITOS DO CTN.
+Nos lançamentos efetuados para prevenir a decadência, não cabe a exigência de multa de ofício apenas quando a exigibilidade estiver suspensa na forma dos incisos IV ou V do art. 151 do CTN e a suspensão do débito tenha ocorrido antes do início de qualquer procedimento de ofício a ele relativo, situação que não se verifica nos presentes autos.
+DECISÕES ADMINISTRATIVAS E JUDICIAIS. EFEITOS.
+As decisões administrativas ou judiciais, que não tenham efeitos vinculantes, não se constituem em normas gerais, razão pela qual, seus julgados não se estendem a outras ocorrências, senão aquela objeto da decisão.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial do Contribuinte, e no mérito, por maioria de votos, negar-lhe provimento. Vencidos os conselheiros: Fernanda Melo Leal, que dava provimento integral, Leonam Rocha de Medeiros, que dava provimento parcial para excluir do lançamento a verba Gratificação Contingente e Rodrigo Monteiro Loureiro Amorim, que dava provimento parcial para afastar a multa de ofício na parte do lançamento relativa à diferença de FAP apurada. Votou pelas conclusões a conselheira Ludmila Mara Monteiro de Oliveira, em relação à matéria Incidência de Contribuições Sobre a Verba Gratificação Contingente. Manifestou intenção de apresentar declaração de voto a conselheira Ludmila Mara Monteiro de Oliveira.
+(documento assinado digitalmente)
+Régis Xavier Holanda - Presidente
+(documento assinado digitalmente)
+Mário Hermes Soares Campos - Relator
+Participaram do presente julgamento os Conselheiros: Mário Hermes Soares Campos (relator), Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Fernanda Melo Leal, Leonam Rocha de Medeiros, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Logo, a gratificação contingente, prevista em norma coletiva e paga em parcela única, é devida apenas aos empregados em atividade e têm natureza jurídica indenizatória, sendo descabida a extensão das referidas parcelas aos inativos e a sua integração aos proventos de complementação de <em>aposentadoria</em>. Incide a Orientação Jurisprudencial Transitória nº 64 da SBDI­1 do TST. 
+ERRO MATERIAL. CORREÇÃO. 
+Verificada a ocorrência de erro material, o acórdão deve ser retificado para suprimir as inexatidões constantes da decisão embargada. …</p><p class="doc-snippet">… Parcelas gratificac¸a~o contingente e participac¸a~o nos resultados deferidas por norma coletiva a empregados da ativa. Natureza juri´dica na~o salarial. Na~o integrac¸a~o na complementac¸a~o de <em>aposentadoria</em>. (DeJT 03/12/2008). 
+As parcelas gratificac¸a~o contingente e participac¸a~o nos resultados, concedidas por forc¸a de acordo coletivo a empregados da Petrobras em atividade, pagas de uma u´nica vez, na~o integram a complementac¸a~o de <em>aposentadoria</em>. …</p><p class="doc-snippet">… Parcelas gratificação contingente e participação nos resultados 
+deferidas por norma coletiva a empregados da ativa. Natureza jurídica não salarial. Não 
+integração na complementação de <em>aposentadoria</em>. (De T 03/12/2008).
+As parcelas gratificação contingente e participação nos resultados, concedidas por 
+força de acordo coletivo a empregados da Petrobras em atividade, pagas de uma  nica vez, não 
+integram a complementação de <em>aposentadoria</em>. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.354</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/12448730776201491_7106353.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.354 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>12448.730776/2014-91</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MAURICIO NOGUEIRA RIGHETTI</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>20/06/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>26/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">Assunto: Imposto sobre a Renda de Pessoa Física - IRPF
+Ano-calendário: 2010, 2011, 2012
+PROCESSO ADMINISTRATIVO FISCAL. RECURSO ESPECIAL. PRESSUPOSTOS. CONHECIMENTO.
+Atendidos os pressupostos regimentais, mormente quanto à demonstração da alegada divergência jurisprudencial, o Recurso Especial deve ser conhecido.
+HONORÁRIOS. ATIVIDADE DE ARBITRAGEM REALIZADA POR ADVOGADO. ARTIGO 129 DA LEI 11.196/05. INAPLICÁVEL. TRIBUTAÇÃO NA PESSOA FÍSICA.
+A arbitragem é meio de resolução de conflitos exercida por qualquer pessoa física (não jurídica), que, na condição de árbitro, equipara-se a funcionário público, quando no exercício de suas funções ou em razão delas, para os efeitos da legislação penal, e deve ser independente, imparcial e competente, atuando com diligência e discrição.
+A inteligência do art. 129 da Lei n. 11.196/2005 é no sentido de afastar a caracterização de vínculo entre profissionais ligados à determinada sociedade (sócios ou empregados), quando da prestação de serviços intelectuais, em caráter personalíssimo, ou não, e o tomador de serviços/contratante, em detrimento do vínculo já existente daqueles com a empresa prestadora de serviços.
+Não se aplica o art. 129 da Lei n. 11.196/1996 à prestação de serviço de arbitragem, quando o profissional vinculado à Sociedade de Advogados exerce a função de árbitro, em virtude da própria natureza dessa função, que prescinde, para o afastamento daquele dispositivo legal, da materialização das hipóteses do art. 50 do Código Civil.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial da Fazenda Nacional, e no mérito, por maioria de votos, dar-lhe provimento, com retorno dos autos ao colegiado a quo para análise da matéria relativa à compensação dos valores pagos pela sociedade de advogados. Votou pelas conclusões a conselheira Sheila Aires Cartaxo Gomes. Vencidos os conselheiros Rodrigo Monteiro Loureiro Amorim, Leonam Rocha de Medeiros, e Ludmila Mara Monteiro de Oliveira, que negavam provimento.
+(documento assinado digitalmente)
+Régis Xavier Holanda – Presidente em Exercício
+(documento assinado digitalmente)
+Mauricio Nogueira Righetti - Relator
+Participaram do presente julgamento os Conselheiros Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Regis Xavier Holanda (Presidente em Exercício).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Acontece que a atividade de juiz não é uma atividade da advocacia e tal assertiva, inclusive, se mostra inconteste quando a própria Carta Republicana, em seu art. 95, inciso V, veda ao juiz o exercício da advocacia no juízo ou tribunal do qual tenha se afastado, antes de decorridos três anos do afastamento do cargo por <em>aposentadoria</em> ou exoneração.
+		 Portanto, a arbitragem não é atividade da advocacia e nem mesmo se pode dizer que os conhecimentos jurídicos são sempre necessários na arbitragem. …</p><p class="doc-snippet">… Fl. 602DF  CARF  MF
+Original
+
+ACÓRDÃO  9202-011.354 – CSRF/2ª TURMA  PROCESSO  12448.730776/2014-91
+8
+
+
+D
+O
+C
+U
+M
+E
+N
+T
+O
+ V
+A
+L
+ID
+A
+D
+O
+Acontece que a atividade de juiz não é uma atividade da advocacia e tal assertiva, 
+inclusive, se mostra inconteste quando a própria Carta Republicana, em seu art. 
+95, inciso V, veda ao juiz o exercício da advocacia no juízo ou tribunal do qual 
+tenha se afastado, antes de decorridos três anos do afastamento do cargo por 
+<em>aposentadoria</em> ou exoneração.
+Portanto, a arbitragem não é atividade da advocacia e nem mesmo se pode dizer 
+que os conhecimentos jurídicos são sempre necessários na arbitragem. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.398</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/19515002766200651_7134033.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.398 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>19515.002766/2006-51</span></span><span class="dc-mtag"><strong>Relator: </strong><span>RODRIGO MONTEIRO LOUREIRO AMORIM</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>25/07/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>19/08/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto">Assunto: Processo Administrativo Fiscal
+Ano-calendário: 2001
+RECURSO ESPECIAL. PRESSUPOSTOS. CONHECIMENTO. SIMILITUDE FÁTICA. AUSÊNCIA.
+A ausência de similitude fática entre o acórdão recorrido e os paradigmas torna estes inaptos para demonstrar a divergência de interpretação, inviabilizando o conhecimento do recurso.</div></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em não conhecer do Recurso Especial interposto pela Fazenda Nacional.
+Sala de Sessões, em 25 de julho de 2024.
+
+Assinado Digitalmente
+Rodrigo Monteiro Loureiro Amorim – Relator
+
+Assinado Digitalmente
+Liziane Angelotti Meira – Presidente
+
+Participaram da sessão de julgamento os julgadores Mauricio Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Leonam Rocha de Medeiros, Mario Hermes Soares Campos, Fernanda Melo Leal, Ludmila Mara Monteiro de Oliveira e Liziane Angelotti Meira (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Há mais fatos relevantes e convergentes:
+		 a) o nome relacionado ao banco/conta creditada (campo credit name) de todas as operações é BKATLANTIC, instituição financeira localizada nos Estados Unidos da América, tendo o contribuinte afirmado taxativamente possuir conta na referida instituição (fls. 20, item IV);
+		 b) o contribuinte, no mesmo item IV da carta-resposta de fls. 20, admite a existência de recursos que transitaram na conta junto ao BKATLANTIC, alegando genericamente que estariam associados a recursos de amigos estrangeiros, sem, contudo, apresentar qualquer elemento de prova, fato este que fragiliza a tese por ele defendida de que todo o seu numerário tem origem nos proventos de <em>aposentadoria</em> recebidos do Governo da Bélgica;
+		 c) não consta qualquer indicação de que o contribuinte tenha tomado qualquer medida, seja perante a Policia ou perante o Poder Judiciário, fato este que seria natural se ele tivesse verificado a utilização indevida de seu nome em operações de natureza fraudulenta.
+		 51. …</p><p class="doc-snippet">… Há mais fatos relevantes e convergentes:
+a) o nome relacionado ao banco/conta creditada (campo 'credit name) de 
+todas as operações é 'BKATLANTIC, instituição financeira localizada nos 
+Estados Unidos da América, tendo o contribuinte afirmado taxativamente 
+possuir conta na referida instituição (fls. 20, item IV);
+b) o contribuinte, no mesmo item IV da carta-resposta de fls. 20, admite a 
+existência de recursos que transitaram na conta junto ao 'BKATLANTIC, 
+alegando genericamente que estariam associados a recursos de 'amigos 
+estrangeiros', sem, contudo, apresentar qualquer elemento de prova, fato 
+este que fragiliza a tese por ele defendida de que todo o seu numerário tem 
+origem nos proventos de <em>aposentadoria</em> recebidos do Governo da Bélgica;
+c) não consta qualquer indicação de que o contribuinte tenha tomado 
+qualquer medida, seja perante a Policia ou perante o Poder Judiciário, fato 
+este que seria natural se ele tivesse verificado a utilização indevida de seu 
+nome em operações de natureza fraudulenta.
+51. …</p></div></div></article><article class="doc-card document ac-card"><div class="dc-body"><div class="dc-top"><span class="proc-id"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> Acórdão 9202-011.233</span><div class="dc-actions"><a class="doc-open-btn" href="/documentos/16682721258201716_7098147.pdf" target="_blank" rel="noopener noreferrer" aria-label="Abrir o PDF do Acórdão 9202-011.233 (nova aba)"><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> PDF</a></div></div><div class="proc-badges ac-badges"><span class="badge badge-grp" title="Seção">Câmara Superior de Recursos Fiscais</span><span class="badge badge-juntado" title="Câmara">2ª SEÇÃO</span><span class="badge badge-doc-tipo" title="Turma">2ª TURMA/CÂMARA SUPERIOR REC. FISCAIS</span></div><div class="dc-all-fields"><span class="dc-mtag"><strong>Número do processo: </strong><span>16682.721258/2017-16</span></span><span class="dc-mtag"><strong>Relator: </strong><span>MARIO HERMES SOARES CAMPOS</span></span><span class="dc-mtag"><strong>Data da sessão: </strong><span>17/04/2024</span></span><span class="dc-mtag"><strong>Data da publicação: </strong><span>16/07/2024</span></span></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Ementa</div><div class="ac-texto ac-recolhido">ASSUNTO: CONTRIBUIÇÕES SOCIAIS PREVIDENCIÁRIAS
+Período de apuração: 01/08/2012 a 31/12/2013
+GRATIFICAÇÃO CONTINGENTE. EXPRESSA VINCULAÇÃO AO SALÁRIO. NÃO EVENTUALIDADE. INCIDÊNCIA.
+Incidem contribuições previdenciárias, e as destinadas a outras entidades e fundos, sobre os valores pagos a título de gratificação contingente, expressamente vinculada ao salário, com previsão sistemática de pagamento e condicionada ao exercício das atividades do segurado junto ao sujeito passivo, demonstrando assim, nítida natureza salarial e vinculação à prestação dos serviços.</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-bloco"><div class="dc-f-lbl">Decisão</div><div class="ac-texto ac-recolhido">Vistos, relatados e discutidos os presentes autos.
+Acordam os membros do colegiado, por unanimidade de votos, em conhecer do Recurso Especial do Contribuinte, e no mérito, por maioria de votos, negar-lhe provimento. Vencido o conselheiro Leonam Rocha de Medeiros, que dava provimento.
+(documento assinado digitalmente)
+Régis Xavier Holanda - Presidente
+(documento assinado digitalmente)
+Mário Hermes Soares Campos - Relator
+Participaram do presente julgamento os Conselheiros: Mário Hermes Soares Campos (relator), Maurício Nogueira Righetti, Rodrigo Monteiro Loureiro Amorim, Sheila Aires Cartaxo Gomes, Fernanda Melo Leal, Leonam Rocha de Medeiros, Ludmila Mara Monteiro de Oliveira e Régis Xavier Holanda (Presidente).</div><button type="button" class="button-ghost ac-mais" aria-expanded="false">Mostrar mais</button></div><div class="dc-sec ac-trechos"><div class="dc-f-lbl">Trechos do acórdão</div><p class="doc-snippet">… Logo, a gratificação contingente, prevista em norma coletiva e paga em parcela única, é devida apenas aos empregados em atividade e têm natureza jurídica indenizatória, sendo descabida a extensão das referidas parcelas aos inativos e a sua integração aos proventos de complementação de <em>aposentadoria</em>. Incide a Orientação Jurisprudencial Transitória nº 64 da SBDI­1 do TST. 
+ERRO MATERIAL. CORREÇÃO. 
+Verificada a ocorrência de erro material, o acórdão deve ser retificado para suprimir as inexatidões constantes da decisão embargada. …</p><p class="doc-snippet">… Logo, a 
+gratificação contingente, prevista em norma coletiva e paga em parcela única, é devida 
+apenas aos empregados em atividade e têm natureza jurídica indenizatória, sendo 
+descabida a extensão das referidas parcelas aos inativos e a sua integração aos proventos 
+de complementação de <em>aposentadoria</em>. Incide a Orientação Jurisprudencial Transitória nº 
+64 da SBDI­1 do TST.
+ERRO MATERIAL. CORREÇÃO.
+Verificada a ocorrência de erro material, o acórdão deve ser retificado para suprimir as 
+inexatidões constantes da decisão embargada. …</p></div></div></article></section>
+      <div id="sk-loading-label" class="sk-loading-label" style="display: none;"><span class="sk-spinner" aria-hidden="true"></span> Carregando…</div></div>
+
+      <footer class="results-footer rf-narrow" style="">
+        <div class="rh-counts">
+          <span class="rh-cnt-wrap">
+            <span class="facet-cnt facet-cnt-d rh-cnt-docs" title="Total de acórdãos encontrados">
+              <i class="fa-solid fa-file-lines" aria-hidden="true"></i><span id="total-acordaos">33</span>
+            </span>
+          </span>
+          <div class="rf-info">Página 1 de 2</div>
+          <span class="rf-showing">Exibindo 1–20 de 33</span>
+          <span class="rs-info" id="rs-info" role="status"></span>
+        </div>
+        <div class="rf-right">
+          <nav class="pagination" aria-label="Paginação"><button type="button" class="pg-btn disabled" aria-label="Página anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button><button type="button" class="pg-btn active" aria-label="Página 1" aria-current="page">1</button><button type="button" class="pg-btn" aria-label="Página 2">2</button><button type="button" class="pg-btn" aria-label="Próxima página"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></nav>
+          <div class="rh-dropdown rh-per-page">
+            <span class="sr-only">Resultados por página</span>
+            <button type="button" class="button-secondary" data-action="toggle-per-page" aria-label="Resultados por página" aria-expanded="false">20 <svg class="chevron-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></button>
+            <div class="dl-menu dl-menu-bottom" id="per-page-menu">
+              <div class="dl-item" data-action="per-page" data-value="10" tabindex="0" role="button">10</div>
+              <div class="dl-item" data-action="per-page" data-value="20" tabindex="0" role="button">20</div>
+              <div class="dl-item" data-action="per-page" data-value="50" tabindex="0" role="button">50</div>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- AJUDA -->
+    <div class="modal-overlay" id="help-modal" data-action="help-overlay">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+        <div class="modal-header">
+          <span class="modal-title" id="help-modal-title">Como pesquisar</span>
+          <button type="button" class="modal-close" data-action="close-help" aria-label="Fechar">×</button>
+        </div>
+        <div class="modal-body ver-ajuda">
+          <p>Digite palavras na caixa de pesquisa e clique em <strong>Buscar</strong>. O botão <strong>+ Operador</strong> escreve os operadores para você, e a varinha explica o que a pesquisa vai procurar. Todas as palavras precisam aparecer no acórdão.</p>
+          <ul>
+            <li><code>"multa isolada"</code> — a frase exata.</li>
+            <li><code>-penal</code> — tira os acórdãos que têm a palavra.</li>
+            <li><code>previdência OR trabalhista</code> — qualquer uma das duas.</li>
+            <li><code>(multa OR glosa) irpj</code> — parênteses agrupam.</li>
+            <li><code>contrib*</code> — palavras que começam assim (3 letras ou mais antes do <code>*</code>).</li>
+            <li><code>decadencia~</code> — grafia parecida; <code>"multa isolada"~5</code> — as palavras a até 5 de distância.</li>
+            <li><code>relator:"nome"</code>, <code>ano_sessao:2020</code>, <code>dt_sessao:[01/01/2020 TO 31/12/2020]</code> — por campo.</li>
+            <li>Acentos e maiúsculas não importam, e singular e plural se equivalem.</li>
+            <li>Um número de processo pode ser digitado com ou sem pontuação.</li>
+          </ul>
+          <p>Use os <strong>filtros</strong> à esquerda e as <strong>facetas</strong> no centro para restringir por seção, câmara, turma, relator, ano e data. O símbolo <i class="fa-solid fa-ban" aria-hidden="true"></i> ao lado de um valor tira esse valor dos resultados.</p>
+          <p>A navegação tem um limite de páginas. Se houver mais resultados do que isso, refine com filtros.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/estado.js"></script>
+<script src="js/gramatica.js"></script>
+<script src="js/explicador.js"></script>
+<script src="js/operadores.js"></script>
+<script src="js/filtros.js"></script>
+<script src="js/resultados.js"></script>
+<script src="js/visualizador.js"></script>
+<script src="js/skeleton.js"></script>
+<script src="js/resize.js"></script>
+<script src="js/container-responsive.js"></script>
+<script src="js/date-inputs.js"></script>
+<script src="js/a11y.js"></script>
+<script src="js/app.js"></script>
+
+
+<div id="a11y-status" role="status" aria-live="polite" class="sr-only">Busca concluída. Página 1 de 2.</div></body></html>

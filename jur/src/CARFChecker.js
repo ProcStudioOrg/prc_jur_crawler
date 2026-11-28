@@ -8,11 +8,12 @@ const CARFNavigator = require('./CARFNavigator');
  *   - processo: NNNNN.NNNNNN/AAAA-DD (17 dígitos) — ex. 13890.000160/2006-17
  *   - decisão (acórdão/resolução): NNNN-NNN.NNN — ex. 2802-000.639
  * Por isso este checker NÃO importa src/cnj.js, e o DataJud NÃO cobre o CARF
- * (não é Judiciário). A única fonte é a própria base Solr.
+ * (não é Judiciário). A única fonte é a própria base oficial.
  *
- * ⚠️ SÓ COM MÁSCARA (medido em 27/07/2026): a consulta sem pontuação devolve
- * 0 EM SILÊNCIO — numero_processo_s:13890000160200617 = 0, com máscara = 1.
- * As normalizações formatarProcesso/formatarDecisao são obrigatórias.
+ * ⚠️ A DECISÃO SÓ COM MÁSCARA (medido em 28/11/2026, na API nova): o filtro
+ * `decisao` com "2802000639" devolve 0 EM SILÊNCIO e com "2802-000.639"
+ * devolve 1. O nº de PROCESSO a API normaliza (os dois jeitos acham), mas
+ * formatarProcesso mantém a citação igual à da tela oficial.
  *
  * CLI: node src/CARFChecker.js <numero-processo | nº-decisão --decisao>
  */
@@ -33,15 +34,15 @@ class CARFChecker {
   async consultarProcesso(numero) {
     const formatado = CARFNavigator.formatarProcesso(numero);
     const data = await this.navigator.buscar({
-      q: `numero_processo_s:"${formatado}"`,
-      fl: 'id,numero_decisao_s,numero_processo_s,turma_s,camara_s,secao_s,materia_s,nome_relator_s,dt_sessao_tdt,dt_publicacao_tdt,ementa_s,decisao_txt,nome_arquivo_pdf_s,arquivo_indexado_s',
-    }, 0, CARFNavigator.ROWS_MAX);
+      filtros: { processo: [formatado] },
+      tamanho: CARFNavigator.ROWS_MAX,
+    });
 
     return {
       numeroProcesso: formatado,
-      encontrado: (data.numFound ?? 0) > 0,
-      fonte: 'solr-carf',
-      julgados: (data.docs || []).map((d) => this._resumo(d)),
+      encontrado: (data.total ?? 0) > 0,
+      fonte: 'api-carf',
+      julgados: (data.resultados || []).map((d) => this._resumo(d)),
     };
   }
 
@@ -52,14 +53,15 @@ class CARFChecker {
   async consultarDecisao(numero) {
     const formatado = CARFNavigator.formatarDecisao(numero);
     const data = await this.navigator.buscar({
-      q: `numero_decisao_s:"${formatado}"`,
-    }, 0, 10);
+      filtros: { decisao: [formatado] },
+      tamanho: 10,
+    });
 
     return {
       numeroDecisao: formatado,
-      encontrado: (data.numFound ?? 0) > 0,
-      fonte: 'solr-carf',
-      julgados: (data.docs || []).map((d) => this._resumo(d)),
+      encontrado: (data.total ?? 0) > 0,
+      fonte: 'api-carf',
+      julgados: (data.resultados || []).map((d) => this._resumo(d)),
     };
   }
 
@@ -68,12 +70,12 @@ class CARFChecker {
     return {
       id: d.id,
       tipoDocumento: this.navigator.tipoDocumento(d),
-      numeroDecisao: d.numero_decisao_s,
-      numeroProcesso: d.numero_processo_s,
-      orgaoJulgador: [d.turma_s, d.camara_s, d.secao_s].filter(Boolean).join(' / '),
-      materia: d.materia_s || '',
-      relator: (d.nome_relator_s || '').trim(),
-      dataSessao: CARFNavigator.fromApiDate(d.dt_sessao_tdt),
+      numeroDecisao: d.decisao,
+      numeroProcesso: d.processo,
+      orgaoJulgador: [d.turma, d.camara, d.secao].filter(Boolean).join(' / '),
+      relator: (d.relator || '').trim(),
+      dataSessao: CARFNavigator.fromApiDate(d.dt_sessao),
+      dataPublicacao: CARFNavigator.fromApiDate(d.dt_publicacao),
       temEmenta: Boolean(this.navigator.ementa(d)),
       ementa: this.navigator.ementa(d).slice(0, 600),
       pdf: this.navigator.pdfUrl(d),
@@ -93,7 +95,7 @@ class CARFChecker {
 
     for (let i = 0; i < results.length && detalhes.length < amostra; i += passo) {
       const r = results[i];
-      const numero = r.numeroDecisao || r.numero_decisao_s;
+      const numero = r.numeroDecisao || r.decisao;
       const item = { indice: i, numeroDecisao: numero, id: r.id, confirmado: false, motivo: '' };
       try {
         const res = await this.consultarDecisao(numero);
