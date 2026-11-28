@@ -11,6 +11,33 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.2 — 28/11/2026
+
+Conserto das três falhas que a sentinela acusou: o CARF trocou a base, e TRT9 e TCE-PR
+devolviam zero ou `desconhecido` para um portal que não respondeu. Sem mudança de contrato
+da API; muda o que `--full-text` e `--fetch-inteiro-teor` entregam no CARF.
+
+- **CARF — a base mudou de porta.** O Solr público (`/solr/acordaos2/browse`), usado até a
+  1.5.1, responde **HTTP 404**; a raiz do host passou a servir o SPA "Pesquisa de Acórdãos do
+  CARF" (VER), com camada-API no mesmo host (`/api/capacidades`, `/api/busca`,
+  `/api/sugestoes`, `/documentos/<pdf>`). O que a sentinela viu de 04 a 27/11 como "fora do
+  ar" era a troca em andamento. Navigator, Crawler, Checker e os 15 testes de integração
+  reescritos para a API. Mudanças que o usuário sente: o **texto integral não vem mais na
+  busca** (`--full-text` passa a trazer os trechos do destaque; `--fetch-inteiro-teor` grava o
+  **PDF** + um `.txt` de ementa/decisão), **`OR` virou disjunção de verdade** (a ressalva
+  antiga se inverteu), o filtro **`--materia` foi extinto** na base e agora dá erro em vez de
+  ser ignorado, e a paginação tem teto de 100 por página e 20.000 resultados navegáveis.
+- **TRT9 (e todo o Falcão) — coleção que não responde não é processo inexistente.** A consulta
+  por número varre as 4 coleções do acervo em sequência, justamente o padrão que o Falcão
+  estrangula com HTTP 429; o erro de cada coleção era descartado e a resposta saía
+  `encontrado: false` **sem erro nenhum** (a falha `trt9|vazio_suspeito` de 5 noites). Agora,
+  sem nenhum achado e com coleção que falhou, a consulta **erra**; com achado parcial,
+  responde com aviso de que a trajetória entre graus pode estar incompleta.
+- **TCE-PR — 5xx do ViaJuris tem nome.** O `TCEPRNavigator` repete 5xx (10 s e 20 s) em busca,
+  detalhe e PDF e, se persistir, responde `TCE-PR fora do ar: ...` (classe `portal_fora` no
+  Kaizen, como CARF e TCE-BA) em vez de `Consulta respondeu HTTP 503` como `desconhecido`.
+  4xx segue sem retry.
+
 ## 1.5.1 — 27/11/2026
 
 CARF e TCE-BA: portal fora do ar do lado do tribunal deixa de virar `desconhecido` no Kaizen.
