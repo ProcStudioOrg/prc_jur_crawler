@@ -10,7 +10,7 @@ NODE_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail 
 export PATH="$NODE_BIN:$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 REPO="/home/brpl/code/ProcStudio/prc_jur_crawler"
-WT="${JUR_FIXER_WT:-/home/brpl/code/ProcStudio/wt-jur-fixer-auto}"
+WT="${JUR_FIXER_WT:-/mnt/dados/worktrees/jur-fixer-auto}"  # no HD de arquivos: o / da debian2 vive cheio
 MAX="${JUR_FIXER_MAX:-3}"
 STAMP="$(date +%Y-%m-%d)"
 LOGDIR="${JUR_FIXER_LOGS:-/mnt/dados/logs/jur-fixer}"
@@ -36,8 +36,8 @@ if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ] && [
   log "ABORTADO: sem credencial do claude"; echo "jurCrawler fixer: abortado, claude sem login (rodar claude auth login)" > "$NOTIFY"; exit 78
 fi
 LIVRE_KB="$(df -Pk / | awk 'NR==2{print $4}')"
-if [ "${LIVRE_KB:-0}" -lt 2000000 ]; then
-  log "ABORTADO: disco / com menos de 2 GB livres"; echo "jurCrawler fixer: abortado, disco da debian2 com menos de 2 GB livres" > "$NOTIFY"; exit 75
+if [ "${LIVRE_KB:-0}" -lt 1000000 ]; then
+  log "ABORTADO: disco / com menos de 1 GB livre"; echo "jurCrawler fixer: abortado, disco da debian2 com menos de 1 GB livre" > "$NOTIFY"; exit 75
 fi
 
 # Worktree próprio, sempre recomeçando de origin/main limpo (o checkout do Bruno não é tocado)
