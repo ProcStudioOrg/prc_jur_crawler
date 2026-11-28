@@ -11,11 +11,13 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
-## Não lançado
+## 1.5.1 — 27/11/2026
 
 CARF e TCE-BA: portal fora do ar do lado do tribunal deixa de virar `desconhecido` no Kaizen.
-Sem mudança de contrato; a versão sobe no deploy.
+Sem mudança de contrato.
 
+- **Timeout de Navigator** (`Timeout após Nms` lançado pelo próprio Navigator) passa a ser
+  classificado como `timeout`, não `desconhecido`.
 - **Classe `portal_fora`** no Kaizen para erro que o Navigator provou ser do servidor do tribunal
   (mensagem com "fora do ar"). A sentinela repete uma vez e conta no disjuntor, como `timeout`:
   tribunal fora não gera um card por caso.
