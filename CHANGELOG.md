@@ -11,6 +11,25 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.1 — 27/11/2026
+
+CARF e TCE-BA: portal fora do ar do lado do tribunal deixa de virar `desconhecido` no Kaizen.
+Sem mudança de contrato.
+
+- **Timeout de Navigator** (`Timeout após Nms` lançado pelo próprio Navigator) passa a ser
+  classificado como `timeout`, não `desconhecido`.
+- **Classe `portal_fora`** no Kaizen para erro que o Navigator provou ser do servidor do tribunal
+  (mensagem com "fora do ar"). A sentinela repete uma vez e conta no disjuntor, como `timeout`:
+  tribunal fora não gera um card por caso.
+- **CARF:** a 443 de `acordaos.economia.gov.br` não completa a conexão desde 04/11/2026 (o
+  portal ainda aponta para lá; não é mudança de URL). O `CARFNavigator` passa a usar agente HTTPS
+  próprio: o `timeout: 5000` do `https.globalAgent` do Node 22 derrubava a conexão em 5 s com a
+  mensagem falsa "Timeout após 60000ms". Agora há 15 s para conectar (`CARF fora do ar: ...`) e
+  60 s para responder.
+- **TCE-BA:** `obterDecisoes` responde HTTP 500 (`AmbienteException` ou página do Tomcat) também
+  na tela do portal. O `TCEBANavigator` repete 5xx 2 vezes (10 s e 20 s) e então responde
+  `TCE-BA fora do ar: ...` com a mensagem do servidor sem HTML.
+
 ## 1.5.0 — 11/11/2026
 
 Controle das conversas no chat. Sem quebra de contrato: rotas e campo novos.

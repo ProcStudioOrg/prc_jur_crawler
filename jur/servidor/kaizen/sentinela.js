@@ -60,8 +60,9 @@ async function esperarLivre(ocupado, esperaMs, tetoMs) {
 
 const umaLinha = (s) => String(s ?? '').split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 160);
 
-// Na dúvida, não falha: zero ou timeout podem ser o tribunal lento naquele minuto.
-const RETENTAR = new Set(['vazio_suspeito', 'timeout']);
+// Na dúvida, não falha: zero, timeout ou portal fora podem ser o tribunal naquele minuto. As
+// três alimentam o disjuntor: tribunal fora não repete o mesmo card em todos os casos dele.
+const RETENTAR = new Set(['vazio_suspeito', 'timeout', 'portal_fora']);
 const ehRemoto = (info) => rotaDoNavegador(info?.nome) === 'remoto';
 const limpar = (arquivo) => {
   for (const alvo of [arquivo, dirFalha(arquivo)]) {

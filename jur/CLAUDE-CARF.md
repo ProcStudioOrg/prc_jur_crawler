@@ -2,6 +2,15 @@
 
 **Status: 🟢 OK (API direta, sem browser).** Mapeado em 27/07/2026.
 
+> ⚠️ **27/11/2026: o host do Solr está fora do ar.** A sentinela falha toda noite desde
+> 04/11/2026. `acordaos.economia.gov.br` resolve (161.148.116.16); a porta 80 só devolve o
+> 302 do BigIP para a 443, e a **443 não completa a conexão** do Brasil (debian2 e H2) e é
+> **recusada** (`ECONNREFUSED`) de fora. O portal `carf.economia.gov.br` continua apontando a
+> "Nova Pesquisa de Acórdãos" para esse mesmo endereço: **não é mudança de URL nem bloqueio
+> do nosso IP**. O crawler responde `CARF fora do ar: ... não completou a conexão em 15000ms`
+> (classe Kaizen `portal_fora`) em ~80 s. A interface antiga JSF (abaixo) responde 200, mas
+> não é mapeada. Reteste a 443 antes de investigar qualquer outra coisa.
+
 A **primeira instância administrativa do repo depois do TCU**: o CARF é a 2ª instância
 do contencioso administrativo tributário federal (processo administrativo fiscal — PAF),
 julgando recursos contra autuações da Receita Federal. **Não é Judiciário**: a decisão
@@ -96,6 +105,13 @@ público por documento.
    `/solr/acordaos2/`.
 10. O 8º facet da tela, "Decisão", é **inútil** (faceta tokens do texto: "de",
     "por", "votos"…) — não existe como filtro no crawler.
+
+11. **Conexão × resposta.** O `CARFNavigator` usa agente HTTPS próprio, sem o
+    `timeout: 5000` do `https.globalAgent` do Node 22: com o agente global, um host sem
+    resposta derrubava o socket em 5 s com a mensagem enganosa "Timeout após 60000ms".
+    Agora são dois prazos: **15 s para conectar** (`connectTimeout`; estourou ou
+    `ECONNREFUSED` = "CARF fora do ar") e **60 s para responder** (`timeout`; "Timeout após
+    60000ms" = Solr no ar e busca lenta). 3 retentativas em ambos.
 
 ## Limites medidos
 

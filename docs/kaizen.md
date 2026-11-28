@@ -80,6 +80,7 @@ IP do servidor bloqueado; no remoto, é o fornecedor.
 | `fornecedor_remoto` | Sem navegador remoto disponível, falha de conexão ou erro do Kernel/Steel |
 | `bloqueio_ip` | 403 / `ERR_CONNECTION_*` / `ERR_HTTP2_PROTOCOL_ERROR` em rota local |
 | `captcha` | Texto de captcha, turnstile ou "verificação ainda não foi concluída" |
+| `portal_fora` | O Navigator provou que o erro é do servidor do tribunal e escreveu "fora do ar" (host que não completa a conexão, HTTP 5xx persistente). Hoje: CARF e TCE-BA |
 | `timeout` | Estouro do executor (`timeout apos Nms`) ou `TimeoutError` do Playwright |
 | `seletor` | `waiting for locator/selector`, `waitForSelector` |
 | `desconhecido` | Nenhuma das anteriores |
@@ -191,8 +192,8 @@ Uma busca conhecida por tribunal x capacidade, montada de resultado real (casos 
 - **Educada:** serial, 5 s entre casos, fora do pool; espera as buscas de usuários acabarem
   e, se o servidor ficar ocupado por 30 min, desiste do resto. Prazo total
   `JUR_SENTINELA_PRAZO_MIN` (padrão 180); o que sobra vira "pulado".
-- **Dúvida não é falha:** `vazio_suspeito` e `timeout` repetem uma vez após 2 min (a captura
-  da primeira tentativa só é descartada depois que a segunda existe).
+- **Dúvida não é falha:** `vazio_suspeito`, `timeout` e `portal_fora` repetem uma vez após
+  2 min (a captura da primeira tentativa só é descartada depois que a segunda existe).
 - **Disjuntor:** duas dúvidas seguidas no mesmo tribunal pulam o resto dos casos dele na
   rodada.
 - Vereditos: `ok`, `falha` (vira `jur-diagnostico` com `origem: sentinela`), `nao_verificavel`,
@@ -234,6 +235,9 @@ Uma busca conhecida por tribunal x capacidade, montada de resultado real (casos 
     Catálogo `instavel` desde 24/10 (BRU-101); falta liberar o IP ou rotear por navegador remoto.
   - **TJMT** respondia HTTP 503 na API em 21/10 (do H2 e do Mac): ficou nos casos, a
     sentinela avisa quando voltar ou se continuar fora.
+  - **CARF** (desde 04/11/2026: a 443 de `acordaos.economia.gov.br` não completa a conexão) e
+    **TCE-BA** (27/11/2026: `obterDecisoes` com HTTP 500 também na tela do portal) estão fora
+    do lado do tribunal: ficaram nos casos com a classe `portal_fora`, pelo mesmo motivo do TJMT.
 - **Não verificáveis por desenho:** `numero` nos TCs e no CARF (número sem forma CNJ, a
   conferência exige 15 dígitos), `tjrj-ejuris numero` (resultado é a consulta, sem campo de
   número) e `tceba numero` (prefixo `TCE/` antes da barra: `digitos` lê o trecho antes da
