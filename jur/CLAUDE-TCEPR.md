@@ -168,6 +168,20 @@ um inventado, devolvem os mesmos 17.563) — por isso **não existe flag de esco
 de campo** no CLI: ela mentiria. E o `<select>` de classificação de decisão é
 **decorativo**: quem filtra é um campo oculto, que o crawler já manda.
 
+### ⚠️ HTTP 5xx é o servidor do tribunal — e agora tem nome (28/11/2026)
+
+A sentinela de 27/11/2026 recebeu `Consulta respondeu HTTP 503` numa consulta por
+número que voltou a funcionar no dia seguinte: o IIS do ViaJuris fica fora por alguns
+minutos de vez em quando. Era a falha 212 do FFD, registrada na classe `desconhecido`
+— o que manda investigar seletor quando não há nada a consertar no crawler.
+
+Agora o `TCEPRNavigator` repete 5xx com espera crescente (2 retentativas, 10 s e 20 s)
+em **busca, detalhe e PDF**; se persistir, a mensagem é
+`TCE-PR fora do ar: <rota> respondeu HTTP <status> em 3 tentativas`, que o Kaizen
+classifica como **`portal_fora`** (igual a CARF e TCE-BA). **4xx não é repetido** — é
+contrato, e continua saindo como `Consulta respondeu HTTP 404`. Coberto em
+`tests/portal-fora.test.js` (offline).
+
 ### ✅ O que foi medido e está bem
 
 - **Partição por colegiado fecha exata**: Pleno 10.918 + 1ª Câmara 3.555 +

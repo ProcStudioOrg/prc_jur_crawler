@@ -1,5 +1,6 @@
 // Navigators de API direta que distinguem "portal do tribunal fora do ar" de "busca lenta" e de
-// "pedido nosso errado": CARF (host que não completa a conexão) e TCE-BA (HTTP 5xx persistente).
+// "pedido nosso errado": CARF (host que não completa a conexão), TCE-BA e TCE-PR (HTTP 5xx
+// persistente).
 // Tudo offline: servidor local para o CARF, `_getJson` trocado para o TCE-BA.
 // O CARF fala com a API nova (`_req`, POST /api/busca) desde 28/11/2026 — o que estes testes
 // cobrem é a camada de conexão, que não mudou: conectar é um prazo, responder é outro.
@@ -8,7 +9,10 @@ const assert = require('node:assert/strict');
 const net = require('node:net');
 const CARFNavigator = require('../src/CARFNavigator');
 const TCEBANavigator = require('../src/TCEBANavigator');
+const TCEPRNavigator = require('../src/TCEPRNavigator');
+const TCEPRChecker = require('../src/TCEPRChecker');
 const { resumoErro } = require('../src/TCEBANavigator');
+const { classificar } = require('../servidor/kaizen/classificar');
 
 function servidorMudo() {
   // aceita o TCP e nunca responde ao ClientHello: o handshake TLS não completa
@@ -93,4 +97,55 @@ test('TCE-BA: resumoErro tira o HTML da pagina de erro do Tomcat', () => {
   const tomcat = '<!doctype html><html lang="en"><head><title>HTTP Status 500 – Internal Server Error</title><style type="text/css">body {font-family:Tahoma}</style></head><body><h1>HTTP Status 500</h1></body></html>';
   assert.equal(resumoErro(null, tomcat), 'HTTP Status 500 – Internal Server Error');
   assert.equal(resumoErro(JSON.parse(AMBIENTE), AMBIENTE).startsWith('AmbienteException: Problemas técnicos'), true);
+});
+
+// TCE-PR: a sentinela de 27/11/2026 recebeu "Consulta respondeu HTTP 503" numa consulta por
+// numero que voltou a funcionar no dia seguinte (falha 212 do FFD). Sem retry e sem nome, isso
+// entrava no Kaizen como `desconhecido`, como se fosse seletor quebrado.
+const postsFalsos = (...status) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async () => {
+      chamadas.push(1);
+      const s = status[Math.min(chamadas.length - 1, status.length - 1)];
+      return { status: s, html: s === 200 ? '<div>var totalRegistros = 0;</div>0 registros encontrados' : 'erro' };
+    },
+  };
+};
+
+test('TCE-PR: HTTP 503 passageiro e repetido e a busca segue', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsFalsos(503, 200);
+  nav._post = p.fn;
+  const r = await nav.buscar({ NUMERO_PROCESSO: '784072' });
+  assert.equal(r.status, 200);
+  assert.equal(p.chamadas.length, 2, 'repetiu o 503 uma vez');
+});
+
+test('TCE-PR: HTTP 503 persistente vira "TCE-PR fora do ar", nao "Consulta respondeu HTTP 503"', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsFalsos(503);
+  nav._post = p.fn;
+  const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
+  await assert.rejects(checker.consultarProcesso('784072/2025'), (e) => {
+    assert.match(e.message, /^TCE-PR fora do ar: Busca respondeu HTTP 503 em 3 tentativas/);
+    assert.doesNotMatch(e.message, /^Consulta respondeu/);
+    return true;
+  });
+  assert.equal(p.chamadas.length, 3);
+  assert.equal(classificar({ erro: `TCE-PR fora do ar: Busca respondeu HTTP 503 em 3 tentativas (erro do servidor do tribunal)`, rota: null }), 'portal_fora');
+});
+
+test('TCE-PR: 4xx nao e repetido nem chamado de fora do ar', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsFalsos(404);
+  nav._post = p.fn;
+  const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
+  await assert.rejects(checker.consultarProcesso('784072/2025'), (e) => {
+    assert.equal(e.message, 'Consulta respondeu HTTP 404');
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(p.chamadas.length, 1);
 });

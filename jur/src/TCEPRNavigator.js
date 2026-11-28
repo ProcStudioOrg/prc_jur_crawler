@@ -32,6 +32,15 @@ const https = require('https');
  *    sem termo. A variável confundida era o termo, não o tipo. **Quem quiser
  *    varrer por filtro puro e ainda assim ter texto precisa do PDF.**
  *
+ * 🔴 HTTP 5xx AQUI É O SERVIDOR DO TRIBUNAL, NÃO O NOSSO PEDIDO (28/11/2026).
+ *    A sentinela de 27/11/2026 recebeu `Consulta respondeu HTTP 503` numa consulta
+ *    por número que volta a funcionar no dia seguinte — IIS fora por alguns
+ *    minutos. Sem retry e sem nome, a falha entrava no Kaizen como classe
+ *    `desconhecido`, como se fosse seletor quebrado. Agora `_post`/`_get` repetem
+ *    5xx com espera crescente e, se persistir, a mensagem é
+ *    `TCE-PR fora do ar: <rota> respondeu HTTP <status> em N tentativas` —
+ *    classe `portal_fora`, igual a CARF e TCE-BA. 4xx não é repetido (é contrato).
+ *
  * 🔴 DOIS CONTROLES DA TELA NÃO FILTRAM NADA, e os dois respondem HTTP 200:
  *    - `IdCampoPesquisa` (o combo "no campo… / EMENTA / TEMA") é **ignorado**:
  *      `-1`, `EMENTA`, `TEMA` e um valor inventado devolvem os **mesmos 17.563**
@@ -115,22 +124,51 @@ const PADROES = {
  */
 const ORDENACOES = ['', 'DataPublicacaoDesc', 'DataPublicacaoAsc'];
 
+/**
+ * Prefixo das falhas em que o problema é do servidor do TCE-PR (HTTP 5xx que
+ * persiste). O classificador do Kaizen lê "fora do ar" como `portal_fora`.
+ */
+const FORA_DO_AR = 'TCE-PR fora do ar';
+
 class TCEPRNavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 180000;
     this.log = options.log ?? console.log;
+    // 5xx do IIS costuma durar pouco: repete com espera crescente antes de desistir.
+    this.retries5xx = options.retries5xx ?? 2;
+    this.retryDelayMs = options.retryDelayMs ?? 10000;
+  }
+
+  /**
+   * Repete `fn` enquanto o status for 5xx; se não sair do 5xx, lança
+   * "TCE-PR fora do ar". @private
+   */
+  async _com5xx(rota, fn) {
+    let r = await fn();
+    for (let i = 0; r.status >= 500 && i < this.retries5xx; i++) {
+      const espera = this.retryDelayMs * (i + 1);
+      this.log(`   ${rota} respondeu HTTP ${r.status}; nova tentativa em ${espera / 1000}s`);
+      await new Promise((ok) => setTimeout(ok, espera));
+      r = await fn();
+    }
+    if (r.status >= 500) {
+      throw new Error(`${FORA_DO_AR}: ${rota} respondeu HTTP ${r.status} em `
+        + `${this.retries5xx + 1} tentativas (erro do servidor do tribunal)`);
+    }
+    return r;
   }
 
   /** POST cru do formulário de busca. Devolve `{ status, html }`. */
   async buscar(params = {}) {
     const valores = { ...PADROES, ...params };
     const body = CAMPOS.map((k) => `${k}=${encodeURIComponent(valores[k] ?? '')}`).join('&');
-    return this._post(CAMINHO_BUSCA, body);
+    return this._com5xx('Busca', () => this._post(CAMINHO_BUSCA, body));
   }
 
   /** GET de um permalink de documento (`/Pesquisa/Visualizar/<slug>/<id>`). */
   async detalhe(id) {
-    return this._get(`/Pesquisa/Visualizar/d/${encodeURIComponent(id)}`);
+    const caminho = `/Pesquisa/Visualizar/d/${encodeURIComponent(id)}`;
+    return this._com5xx('Detalhe', () => this._get(caminho));
   }
 
   /**
@@ -144,7 +182,8 @@ class TCEPRNavigator {
    */
   async inteiroTeorPdf(url) {
     const alvo = String(url).startsWith('http') ? url : `${ORIGIN}${url}`;
-    const r = await this._get(alvo.replace(ORIGIN, ''), true);
+    const caminho = alvo.replace(ORIGIN, '');
+    const r = await this._com5xx('PDF', () => this._get(caminho, true));
     if (r.status !== 200) throw new Error(`PDF respondeu HTTP ${r.status}`);
     return r.buffer;
   }
@@ -249,6 +288,8 @@ class TCEPRNavigator {
     return null;
   }
 }
+
+TCEPRNavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = TCEPRNavigator;
 module.exports.CAMPOS = CAMPOS;
