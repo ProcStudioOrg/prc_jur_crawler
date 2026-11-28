@@ -135,6 +135,17 @@ Consequências práticas:
   aqui *tribunal diferente é o mesmo host*.
 - `429` é classificado como **`bloqueio`** pelo `tests/smoke.js`, não como `erro` — a ação certa
   é **esperar**, não depurar seletor. Ver `skills/fixer/SKILL.md` §4.
+- **A consulta por número não devolve mais zero quando a base cala** (28/11/2026). O
+  `FalcaoChecker` varre as 4 coleções em sequência — justamente o padrão que o 429 pega.
+  Até a 1.5.1, o erro de cada coleção ficava em `documentos[].erro` e sumia no cálculo
+  final: a resposta saía `encontrado: false` **sem erro nenhum**. Era isso que a sentinela
+  registrava como `trt9|vazio_suspeito` (falha 43 do FFD, 5 noites entre 25/10 e
+  28/11/2026) e, pior, era isso que um agente leria como "o processo não existe". Agora:
+  **nenhum achado + alguma coleção com erro = exceção** ("a base não respondeu em N de 4
+  coleções — não dá para afirmar que X não existe"); achou numa e outra falhou = responde
+  com `avisos` de que a trajetória entre graus pode estar incompleta; e só coleção que
+  **respondeu** vazio continua virando `encontrado: false`. Coberto em
+  `tests/falcao-checker.test.js` (offline).
 
 
 ### 1. CloudFront bloqueia User-Agent de robô — inclusive headless
