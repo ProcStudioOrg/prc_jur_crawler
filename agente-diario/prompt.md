@@ -55,6 +55,9 @@ Não tente adiantar o segundo alvo: a outra execução é que faz isso.
 3. **Commit local em `main`, mensagem no estilo do repo** (uma linha, em português,
    dizendo qual tribunal e por qual porta — veja `git log --oneline -5`).
    **NÃO faça push.** O usuário revisa com `git log` e empurra quando quiser.
+   No mesmo commit, salve o racional em `agents/rationals/__DATE__-agente-diario-<tribunal>.md`
+   (HARD GATE do `CLAUDE.md`, seção RATIONAL): qual tribunal, por que ele era o alvo do slot, por qual
+   porta você entrou, as decisões que tomou e o que ficou pendente. É o que o Reviewer e o Merger leem.
 
    ⚠️ **Você divide o checkout com o usuário, que trabalha nele ao vivo.**
    **NUNCA** use `git commit -a`, `git add .`, `git add -A` ou `git checkout .` —
