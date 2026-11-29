@@ -11,6 +11,35 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.3 — 29/11/2026
+
+Duas falhas da sentinela, as duas do lado do tribunal: o TCDF rotacionou a intermediária do
+certificado e o JurisDF do TJDFT estava na janela de manutenção dele. Sem mudança de contrato
+da API.
+
+- **TCDF — a cadeia TLS segue a intermediária que roda.** O tribunal renovou o certificado em
+  28/11/2026 e o emissor passou de `YR1` para **`YR2`**; como o portal manda só a folha, a
+  intermediária pinada deixou de fechar a cadeia e toda chamada voltou a morrer em
+  `unable to verify the first certificate`. Agora ficam embutidas as **três** intermediárias
+  publicadas da linha `ISRG Root YR` (`YR1`, `YR2`, `YR3`), e rotação entre elas é
+  transparente. PEMs públicos, confiança restrita a este cliente. Documentado que certificado
+  ECDSA cairia na linha `YE*`, não coberta.
+- **TCDF — HTTP 502 do nginx é página grande demais, não portal fora.** A terceira forma do
+  mesmo defeito (memória do proxy PHP): até 21/10 era HTTP 500 limpo ou 200 com `Allowed
+  memory size`, hoje é **502 de 559 B** com `nginx/1.31.8`. `buscarPagina` reduz e repete em
+  todo 5xx; só quando o 502 persiste com página já pequena a mensagem vira `TCDF fora do ar:
+  …` (classe `portal_fora`). HTTP 500 continua com o diagnóstico das três causas — ele é
+  ambíguo (profundidade × memória × sintaxe do `q`).
+- **TJDFT — 503 do balanceador tem nome, e a janela de manutenção é do tribunal.** O
+  `POST /api/v1/pesquisa` respondia **503 com 15 KB de HTML** do roteador OpenShift
+  ("Aplicação indisponível"), enquanto `www.tjdft.jus.br` seguia em 200 — cai o JurisDF, não o
+  tribunal. A própria página de erro declara as janelas: **0h de sábado às 22h de domingo** e
+  **0h às 6h dos demais dias** (a sentinela das 04:00 cai dentro delas). 5xx persistente passa
+  a responder `TJDFT fora do ar: … Pode ser a manutenção declarada pelo próprio tribunal: …`
+  (classe `portal_fora`, como CARF, TCE-BA e TCE-PR) em vez de `HTTP 503 no JurisDF:
+  <!DOCTYPE html>` como `desconhecido`; a mensagem leva o diagnóstico em texto, sem HTML. 4xx
+  segue sem retry e sem renomeação — é contrato nosso.
+
 ## 1.5.2 — 28/11/2026
 
 Conserto das três falhas que a sentinela acusou: o CARF trocou a base, e TRT9 e TCE-PR
