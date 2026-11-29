@@ -90,13 +90,36 @@ openssl s_client -connect api-busca-publica.tc.df.gov.br:443
   cross-assinatura que fecha a cadeia numa raiz que o Node já confia.
 - `curl` no macOS passa porque o SecureTransport baixa a cadeia pelo AIA; o Node não faz isso.
 
-O conserto, no padrão do TJRJ/TCEMG/TCEBA: os dois PEMs **públicos** (baixados do AIA do
-próprio certificado, `http://yr1.i.lencr.org/` e `http://yr.i.lencr.org/`) ficam em
-`src/certs/lets-encrypt-yr1.pem` e `src/certs/isrg-root-yr-cross-signed-by-x1.pem`, e o
-`TCDFNavigator` passa `ca: [...tls.rootCertificates, ...]` **só neste cliente** — nada de
+O conserto, no padrão do TJRJ/TCEMG/TCEBA: os PEMs **públicos** (baixados do AIA do
+próprio certificado, `http://yr<N>.i.lencr.org/` e `http://yr.i.lencr.org/`) ficam em
+`src/certs/lets-encrypt-yr1.pem` … `yr3.pem` e `src/certs/isrg-root-yr-cross-signed-by-x1.pem`,
+e o `TCDFNavigator` passa `ca: [...tls.rootCertificates, ...]` **só neste cliente** — nada de
 `NODE_TLS_REJECT_UNAUTHORIZED` nem trust store global. Se o tribunal passar a mandar a
 cadeia completa, os PEMs ficam inofensivos; se trocar de CA, o erro volta com outro emissor
 e o diagnóstico é o mesmo `openssl s_client` acima.
+
+### 🔴 E a intermediária RODA: pinar uma só adia a quebra em vez de resolvê-la
+
+O mesmo erro voltou na sentinela de **29/11/2026**, e não porque algo tenha regredido: o
+tribunal **renovou o certificado em 28/11/2026** (validade até 26/02/2027) e o emissor
+passou de `YR1` para **`YR2`**. A intermediária pinada deixou de ser a da cadeia, e o Node
+voltou ao mesmo `unable to verify the first certificate`.
+
+```
+openssl s_client -connect api-busca-publica.tc.df.gov.br:443
+  0 s:CN=*.tc.df.gov.br          (NotBefore 28/11/2026, NotAfter 26/02/2027)
+    i:C=US, O=Let's Encrypt, CN=YR2     ← era YR1 em 21/10/2026
+```
+
+Por isso agora ficam embutidas **as três intermediárias publicadas da linha Root YR** —
+`YR1`, `YR2` e `YR3` (conferido no mesmo dia: `yr4.i.lencr.org` não tem DNS) —, todas
+filhas da mesma `ISRG Root YR`, que o PEM cross-assinado já fecha na `ISRG Root X1`.
+Qualquer rotação **entre elas** passa a ser transparente.
+
+⚠️ **O que isso não cobre:** se o TCDF trocar para certificado **ECDSA**, o emissor vira a
+linha `YE*`, cuja raiz `ISRG Root YE` é cross-assinada pela `ISRG Root X2` (também
+presente no Node 22) — outro par de PEMs, **não embutido** porque a folha de hoje é RSA
+2048. O diagnóstico é o mesmo `openssl s_client`: leia a linha `i:` do certificado 0.
 
 ## 🔴 O WAF F5 bloqueia pelo User-Agent `curl` e devolve 403 com página de 35 KB
 
@@ -127,6 +150,22 @@ carrega `jurisprudencia_relacionados` — 52.595 chars numa amostra). Medido **s
 🔴 **O teto é em BYTES, não em documentos**: `q=nepotismo&maxPerPage=10000` responde 200
 JSON com os 112 documentos. Quem bisectar o teto com uma busca estreita conclui 10.000 e
 quebra na busca larga.
+
+🔴 **E desde 29/11/2026 há uma TERCEIRA forma: HTTP 502 do nginx.** Medido no mesmo dia
+(`q=licitação`, `from=0`), o 500 limpo deu lugar a um gateway error do nginx que está na
+frente do proxy PHP:
+
+| `maxPerPage` | Resposta |
+|---|---|
+| 100 | 200, 7.195.952 B, 100 hits |
+| 500 | 200, 31.709.142 B, 500 hits |
+| 1000 · 2000 · 4000 | **HTTP 502**, 559 B, `<title>502 Bad Gateway`, `nginx/1.31.8` |
+
+A causa é a mesma (memória do proxy com página grande), logo **reduzir resolve** — tratar
+502 como queda do portal desistiria de uma busca que funciona. O Navigator reduz pela
+metade e repete nos três formatos; **só quando o 502 persiste com página já pequena** a
+mensagem passa a ser `TCDF fora do ar: … respondeu HTTP 502 …` (classe `portal_fora`).
+HTTP 500 continua com o diagnóstico das três causas, sem ser renomeado — ele é ambíguo.
 
 🔴 **E o mesmo defeito dá duas respostas diferentes**, conforme onde a memória acaba
 (`q=licitação`, `from=0`): `maxPerPage=500` → 200 com 500 hits; `1000` → **HTTP 500 limpo**

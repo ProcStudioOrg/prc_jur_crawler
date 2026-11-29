@@ -50,22 +50,47 @@ const HOST_BUSCA = 'api-busca-publica.tc.df.gov.br';
 const HOST_DOC = 'api-etcdf.tc.df.gov.br';
 
 /**
+ * Prefixo das falhas em que o problema e o servidor do TCDF, nao o nosso pedido.
+ * O classificador do Kaizen le "fora do ar" como `portal_fora` — a classe que
+ * diz "nao ha seletor a procurar". Igual a CARF, TCE-BA e TCE-PR.
+ */
+const FORA_DO_AR = 'TCDF fora do ar';
+
+/**
  * 🔴 CADEIA TLS INCOMPLETA NOS DOIS HOSTS — medido em 21/10/2026 (smoke de 19/10
  * caiu com `unable to verify the first certificate`; estava ok em 27/08).
- * O certificado `*.tc.df.gov.br` (validade ate 28/12/2026) passou a ser emitido
- * pela intermediaria NOVA do Let's Encrypt, `YR1`, filha da raiz NOVA
- * `ISRG Root YR` (criada em 13/05/2026). O servidor manda SO a folha, e a raiz YR
- * nao esta no trust store do Node 22 (so X1 e X2). Logo nem a intermediaria
- * resolve sozinha: e preciso a `YR1` E a `Root YR` cross-assinada pela
- * `ISRG Root X1`, que ai fecha na raiz que o Node ja confia. Os dois PEMs foram
- * baixados do AIA do proprio certificado (http://yr1.i.lencr.org/ e
- * http://yr.i.lencr.org/) — sao certificados PUBLICOS de CA, nao credencial.
+ * O certificado `*.tc.df.gov.br` passou a ser emitido pelas intermediarias NOVAS
+ * do Let's Encrypt (`YR*`), filhas da raiz NOVA `ISRG Root YR` (criada em
+ * 13/05/2026). O servidor manda SO a folha, e a raiz YR nao esta no trust store
+ * do Node 22 (so X1 e X2). Logo nem a intermediaria resolve sozinha: e preciso a
+ * intermediaria E a `Root YR` cross-assinada pela `ISRG Root X1`, que ai fecha na
+ * raiz que o Node ja confia. Os PEMs foram baixados do AIA do proprio certificado
+ * (http://yr<N>.i.lencr.org/ e http://yr.i.lencr.org/) — sao certificados
+ * PUBLICOS de CA, nao credencial.
+ *
+ * 🔴 E A INTERMEDIARIA RODA: pinar uma so quebra na renovacao. Medido em
+ * 29/11/2026, o smoke caiu com o MESMO erro porque o tribunal renovou o
+ * certificado em 28/11/2026 (validade 26/02/2027) e o emissor virou `YR2`,
+ * nao mais `YR1`. Por isso ficam aqui as TRES intermediarias publicadas da
+ * linha Root YR — `YR1`, `YR2` e `YR3` (yr4+ nao tem DNS, conferido no mesmo
+ * dia) — e qualquer rotacao entre elas passa a ser transparente.
+ *
+ * ⚠️ O que isto NAO cobre: se o tribunal trocar para certificado ECDSA, o
+ * emissor vira a linha `YE*`, cuja raiz `ISRG Root YE` e cross-assinada pela
+ * `ISRG Root X2` (tambem presente no Node 22) — outro par de PEMs, nao medido
+ * aqui porque a folha de hoje e RSA 2048. O diagnostico e o mesmo:
+ *   echo | openssl s_client -connect api-busca-publica.tc.df.gov.br:443 \
+ *     -servername api-busca-publica.tc.df.gov.br
+ * e ler a linha `i:` do certificado 0.
+ *
  * A confianca extra fica restrita a este cliente (como no TJRJ/TCEMG/TCEBA):
  * nada de NODE_TLS_REJECT_UNAUTHORIZED nem de trust store global.
  * curl no macOS passa porque o SecureTransport busca a cadeia pelo AIA; o Node nao.
  */
 const CA_EXTRA = [
   'certs/lets-encrypt-yr1.pem',
+  'certs/lets-encrypt-yr2.pem',
+  'certs/lets-encrypt-yr3.pem',
   'certs/isrg-root-yr-cross-signed-by-x1.pem',
 ].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8'));
 const CA = [...tls.rootCertificates, ...CA_EXTRA];
@@ -167,16 +192,38 @@ class TCDFNavigator {
     // acima do max_result_window) ou pagina grande demais. So da para separar
     // olhando a soma — se ela cabe na janela, o 500 e de memoria, e reduzir
     // resolve. Tratar todo 500 como fatal desiste de uma busca que funciona.
-    if (r.status === 500) {
+    // 🔴 E A TERCEIRA FORMA DO MESMO DEFEITO: HTTP 502 DO NGINX (29/11/2026).
+    // O 500 limpo do proxy deu lugar a um gateway error do nginx que esta na
+    // frente dele. Medido hoje com q=licitação, from=0, tres chamadas:
+    //   maxPerPage=100  -> 200,  7.195.952 B, 100 hits            OK
+    //   maxPerPage=500  -> 200, 31.709.142 B, 500 hits            OK
+    //   maxPerPage=1000 -> HTTP 502, 559 B, "<title>502 Bad Gateway" + nginx/1.31.8
+    //   maxPerPage=2000 -> HTTP 502  (idem)
+    //   maxPerPage=4000 -> HTTP 502  (idem)
+    // Ou seja: 502/504 aqui tambem significa PAGINA GRANDE DEMAIS, e a reducao
+    // resolve — tratar como queda do portal desistiria de uma busca que funciona.
+    // So depois de reduzir ate o piso e que um gateway error vira "fora do ar".
+    if (r.status >= 500) {
       const cabeNaJanela = from + maxPerPage <= 10000;
       if (cabeNaJanela && maxPerPage > 10 && tentativa < 6) {
         const menor = Math.max(10, Math.floor(maxPerPage / 2));
         this.log(
-          `   [ajuste] maxPerPage=${maxPerPage} devolveu HTTP 500 com from=${from} ` +
+          `   [ajuste] maxPerPage=${maxPerPage} devolveu HTTP ${r.status} com from=${from} ` +
             `(soma ${from + maxPerPage}, dentro da janela de 10000), logo NAO e profundidade: ` +
             `e a memoria do proxy PHP. Reduzindo para ${menor} e repetindo.`,
         );
         return this.buscarPagina({ q, from, maxPerPage: menor, filtros }, tentativa + 1);
+      }
+      // Gateway error com pagina JA pequena: o problema nao e o tamanho do
+      // pedido, e o servidor do tribunal. Nomear isso faz a falha entrar no
+      // Kaizen como `portal_fora`, e nao como seletor quebrado.
+      if (r.status !== 500) {
+        throw new Error(
+          `${FORA_DO_AR}: ${HOST_BUSCA} respondeu HTTP ${r.status} com maxPerPage=${maxPerPage} ` +
+            `e from=${from} (soma ${from + maxPerPage}, ${cabeNaJanela ? 'dentro' : 'FORA'} da ` +
+            `janela de 10000; ${tentativa} reducoes tentadas). Gateway error com pagina pequena ` +
+            'e queda do servidor do tribunal, nao pedido grande demais.',
+        );
       }
       throw new Error(
         `HTTP 500 de ${HOST_BUSCA}. As causas medidas sao: (a) profundidade — ` +
@@ -286,7 +333,8 @@ class TCDFNavigator {
 TCDFNavigator.HOST_BUSCA = HOST_BUSCA;
 TCDFNavigator.HOST_DOC = HOST_DOC;
 TCDFNavigator.UA = UA;
-/** Cadeia completa (raizes do Node + YR1 + Root YR cross-assinada), para quem precisa falar com a API crua. */
+/** Cadeia completa (raizes do Node + YR1/YR2/YR3 + Root YR cross-assinada), para quem precisa falar com a API crua. */
 TCDFNavigator.CA = CA;
+TCDFNavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = TCDFNavigator;

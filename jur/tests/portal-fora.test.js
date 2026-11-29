@@ -149,3 +149,55 @@ test('TCE-PR: 4xx nao e repetido nem chamado de fora do ar', async () => {
   });
   assert.equal(p.chamadas.length, 1);
 });
+
+// TCDF: desde 29/11/2026 a página grande demais responde HTTP 502 do nginx que está na frente do
+// proxy PHP, e não mais HTTP 500 limpo nem 200 com fatal error. É a MESMA causa (memória), logo
+// reduzir resolve; só depois de reduzir até o piso é que o 502 vira "fora do ar".
+const TCDFNavigator = require('../src/TCDFNavigator');
+
+const PAGINA_502 = '<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body>\r\n'
+  + '<center><h1>502 Bad Gateway</h1></center>\r\n<hr><center>nginx/1.31.8</center>\r\n</body>\r\n</html>';
+const jsonTCDF = (hits) => JSON.stringify({
+  data: { took: 1, hits: { total: { value: 6684, relation: 'eq' }, hits: Array.from({ length: hits }, (_, i) => ({ _id: `d${i}` })) } },
+});
+
+test('TCDF: HTTP 502 na pagina grande e RECUPERADO por reducao, nao e fim de acervo', async () => {
+  const nav = new TCDFNavigator({ log: () => {} });
+  const pedidos = [];
+  nav._get = async (url) => {
+    const mpp = Number(url.searchParams.get('maxPerPage'));
+    pedidos.push(mpp);
+    return mpp > 500
+      ? { status: 502, headers: {}, body: PAGINA_502, ms: 1 }
+      : { status: 200, headers: {}, body: jsonTCDF(mpp), ms: 1 };
+  };
+  const r = await nav.buscarPagina({ q: 'licitação', from: 0, maxPerPage: 2000 });
+  assert.deepEqual(pedidos, [2000, 1000, 500], 'reduz pela metade até a página caber');
+  assert.equal(r.maxPerPageUsado, 500);
+  assert.equal(r.documentos.length, 500);
+  assert.equal(r.total, 6684, 'o total não se perde na redução');
+});
+
+test('TCDF: HTTP 502 que persiste com pagina pequena vira "TCDF fora do ar"', async () => {
+  const nav = new TCDFNavigator({ log: () => {} });
+  let chamadas = 0;
+  nav._get = async () => { chamadas++; return { status: 502, headers: {}, body: PAGINA_502, ms: 1 }; };
+  await assert.rejects(nav.buscarPagina({ q: 'licitação', from: 0, maxPerPage: 100 }), (e) => {
+    assert.match(e.message, /^TCDF fora do ar: api-busca-publica\.tc\.df\.gov\.br respondeu HTTP 502/);
+    assert.match(e.message, /Gateway error com pagina pequena/);
+    return true;
+  });
+  assert.ok(chamadas > 1, 'tentou reduzir antes de chamar de queda');
+  assert.equal(classificar({ erro: 'TCDF fora do ar: api-busca-publica.tc.df.gov.br respondeu HTTP 502 com maxPerPage=10', rota: null }), 'portal_fora');
+});
+
+test('TCDF: HTTP 500 continua com o diagnostico das tres causas, sem virar "fora do ar"', async () => {
+  const nav = new TCDFNavigator({ log: () => {} });
+  nav._get = async () => ({ status: 500, headers: {}, body: '{"code":500}', ms: 1 });
+  // from+maxPerPage acima da janela de 10.000: não há redução a tentar
+  await assert.rejects(nav.buscarPagina({ q: 'licitação', from: 9999, maxPerPage: 100 }), (e) => {
+    assert.match(e.message, /^HTTP 500 de api-busca-publica\.tc\.df\.gov\.br\. As causas medidas/);
+    assert.doesNotMatch(e.message, /fora do ar/, '500 é ambíguo (profundidade/memória/sintaxe), não queda');
+    return true;
+  });
+});

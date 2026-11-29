@@ -71,19 +71,28 @@ t('🔴 profundidade: o crawler para antes do HTTP 500 do max_result_window', as
 });
 
 t('🔴 pagina grande demais e RECUPERADA, nao tratada como fim de acervo', async () => {
-  // maxPerPage=2000 responde HTTP 200 com PHP fatal error; 1000 responde HTTP 500.
-  // Os dois sao a MESMA causa (memoria do proxy) e os dois tem de ser recuperados.
+  // maxPerPage=2000 responde HTTP 200 com PHP fatal error; 1000 responde HTTP 500;
+  // e desde 29/11/2026 os dois respondem HTTP 502 do nginx que esta na frente do
+  // proxy. As TRES formas sao a MESMA causa (memoria do proxy com pagina grande)
+  // e as tres tem de ser recuperadas por reducao.
   // ⚠️ O LIMIAR NAO E FIXO — depende do worker PHP que atender. Medido: 1000
   // sozinho da 500 em 6/6 tentativas, mas 1000 LOGO DEPOIS de um 2000 que
   // estourou passa (o worker reciclou). Por isso o teste NAO afirma que houve
   // reducao: afirma que a pagina foi entregue e que o total nao se perdeu.
   const nav = new TCDFNavigator({ log });
+  // ⚠️ O TOTAL NAO E CRAVADO: o acervo cresce (6.684 em 20/08/2026, 7.016 em
+  // 29/11/2026, mesma query). O que o teste afirma e a INVARIANTE — o total nao
+  // muda por causa da reducao da pagina —, medido contra uma pagina pequena que
+  // nunca estoura. Cravar o numero so faria o teste cair quando o tribunal
+  // publica decisao nova, que e justamente o que ele nao esta verificando.
+  const pequena = await nav.buscarPagina({ q: 'licitação', from: 0, maxPerPage: 10 });
+  ok(pequena.total > 0, 'a pagina de controle tem de trazer total');
   for (const n of [1000, 2000]) {
     const r = await nav.buscarPagina({ q: 'licitação', from: 0, maxPerPage: n });
     ok(r.documentos.length > 0, `maxPerPage=${n} tem de se recuperar, veio 0 documento`);
     ok(r.maxPerPageUsado <= n, `maxPerPage usado (${r.maxPerPageUsado}) nao pode subir`);
     eq(r.documentos.length, r.maxPerPageUsado, 'a pagina entregue tem de ter o tamanho usado');
-    eq(r.total, 6684, 'e o total continua o mesmo depois da reducao');
+    eq(r.total, pequena.total, 'e o total continua o mesmo depois da reducao');
   }
 });
 
