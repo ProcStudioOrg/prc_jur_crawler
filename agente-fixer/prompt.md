@@ -31,6 +31,9 @@ Marcar no FFD: `python3 -I agente-fixer/falhas.py marcar --id N --status <em_ana
      `<T> fora do ar: ...` (vira `portal_fora`, como CARF e TCE-BA na 1.5.1). Não invente URL.
    - Commit por tribunal, Conventional Commits em português, terminando com
      `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Adicione só os arquivos que editou.
+   - No mesmo commit, salve o racional em `agents/rationals/__DATE__-agente-fixer-<tribunal>.md` (HARD GATE
+     do `CLAUDE.md`, seção RATIONAL): a falha da sentinela que originou o conserto, como você a reproduziu,
+     a causa (o site mudou, caiu ou bloqueou), o que mudou no código e a evidência de que voltou.
    - Timebox: 60 min por falha. Estourou sem conserto: nota com o que descobriu e o que falta, siga.
 4. Não mexa em tribunal fora da lista, nem em `infra/`, `servidor/` de API, cobrança ou autenticação,
    salvo se o conserto exigir e o teste cobrir.

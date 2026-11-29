@@ -1,5 +1,45 @@
 # jur_crawler — jurisprudência dos tribunais brasileiros
 
+<!-- MANDATORY-BLOCK:START (same text in every repository; reading it is mandatory) -->
+## RATIONAL -> THE WORK COMES LINEAR, AGENTS or STRAIGHT PROMPTS FROM USER
+< HARD GATE : IMPORTANT >
+
+Work will come from LINEAR or AGENTS, or cards or directly from user prompts. This will be the rational of the work. If it's directly from user, no need to create new cards or issues. This is straight prompt from user. What you will need to do only is follow the git rules and additionaly ALWAYS save the rational at ./agents/rationals this will help during review and other users to understand the rules of the business, this will include the first prompts in witch the rational will be clear and the decisions made along with the original session. This will be the guidelines for code review follow the business rules prompted directly by the user.
+
+< /HARD GATE >
+
+## FFD, MF and SSH
+Reading this section is mandatory.
+
+**FFD - Full Fucker Dashboard**: the system that manages all the others. It is where ProcStudio is connected to the important business metrics, where Google and YouTube are connected, where the content is created. Practically everything that is needed lives here. Every computer (macmini, macbook, debian, debian2) needs practically unlimited access to the FFD. It lives on a home NAS server.
+
+**MF - MasterFucker**: the user's personal clone, which manages Google, email, passwords, tokens and API keys. Anything you need in order to execute, you can ask it and it can answer. Need a Google login? It solves it. Need a specific screenshot? Need a search? It holds the SERPAI and Perplexity keys.
+
+**SSH**: every machine needs access to every other one, to share resources. The macMini disk is full? Move it to debian2. debian2 is out of memory? Move it to debian. ProcStudio needs CI? Move it to debian. There are also h1 and h2 (see MasterFucker), which are our servers: H1 is the one that runs the code review, for example.
+
+## Mandatory reading
+- `CLAUDE-GIT.md` -> git rules, the same in every repository.
+- `CLAUDE-LINEAR-ISSUES.md` -> Linear cards, the same in every repository.
+- `agents/Reviewer_Agent.md` -> what the code review of this repository checks.
+- `agents/Merger_Agent.md` -> how a reviewed PR gets merged.
+<!-- MANDATORY-BLOCK:END -->
+
+## Repo facts
+- Repository: `ProcStudioOrg/prc_jur_crawler`
+- Base branch (`<base>`): `main`
+- Promotion branch (`<promotion>`): none
+- Linear team: `PRC`
+- Stack: Node >= 22 (CommonJS), npm, Playwright (Chromium), SQLite outbox, Docker + nginx on h2.
+- Install: `cd jur && npm ci && npx playwright install chromium`
+- Validation:
+    - cd jur && npm test   (unit, no network)
+    - cd jur && npm run test:browser
+    - cd jur && node sync-plugin.js --check   (generated plugin mirror is in sync)
+    - Do NOT run `npm run smoke`, `npm run sentinela` or `npm run test:<court>`: they hit the real courts. Judge them from the PR's own evidence.
+- Deploy: Manual immutable release to h2 (`infra/deploy-h2.sh`). `agente-fixer` pushes to `main` and deploys by itself.
+- Merger deploys: no
+- Rationales: `agents/rationals/` (one file per piece of work: `<YYYY-MM-DD>-<slug>.md`)
+
 CLI + Skills para buscar jurisprudência nos tribunais brasileiros, construída com Playwright. Feito para ser usado por agentes de IA: cada busca é verificável contra a base
 oficial do tribunal, e cada tribunal tem o mapeamento humano da sua navegação versionado.
 
