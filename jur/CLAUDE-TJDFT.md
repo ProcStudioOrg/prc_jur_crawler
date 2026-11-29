@@ -182,6 +182,33 @@ preenchido. Olhe o campo, não o booleano.
 **5.10 As agregações são relativas à busca**, não ao acervo — refletem o recorte da
 query. Para o domínio completo, agregue sobre uma query ampla.
 
+**5.11 🔴 HTTP 503 do JurisDF é o balanceador do tribunal — e o próprio tribunal
+declara as janelas de manutenção.** Medido em 29/11/2026 (domingo, 05:30 −03), quando a
+sentinela das 04:00 caiu na consulta por número: `POST /api/v1/pesquisa` e `GET /`
+respondem **HTTP 503 com 15.016 B de HTML** do roteador OpenShift — não JSON. O texto da
+página diz, em português:
+
+```
+Aplicação indisponível
+A aplicação está fora do ar ou está iniciando.
+Aplicação: vsi-ocp4hb1-internet-production-lb      Código: 503
+Notícias de manutenções programadas
+  - 0h de sábado às 22h de domingo
+  - 0h às 6h dos demais dias da semana
+```
+
+No mesmo minuto, `https://www.tjdft.jus.br/` respondia **HTTP 200**: o que cai é o
+JurisDF, não o tribunal. Não há URL alternativa a tentar nem seletor a consertar.
+
+⚠️ **E a sentinela das 04:00 cai dentro da janela DIÁRIA todos os dias** (0h–6h). Ver o
+JurisDF fora do ar nesse horário é o esperado, não sintoma de crawler quebrado — por isso
+5xx que não passa em 3 tentativas agora sai como
+`TJDFT fora do ar: o JurisDF respondeu HTTP 503 em 3 tentativas — Aplicação indisponível
+… Pode ser a manutenção declarada pelo próprio tribunal: …`, que o Kaizen classifica como
+`portal_fora`. Antes saía como `HTTP 503 no JurisDF: <!DOCTYPE html>`, classe
+`desconhecido` — a que manda procurar seletor quebrado. **4xx não é renomeado nem
+repetido**: é contrato nosso (ver 5.5 e 5.6).
+
 ## 6. Inteiro teor — o melhor caso do repo
 
 O texto integral **vem no próprio payload da busca** (campo `inteiroTeor`). Não há

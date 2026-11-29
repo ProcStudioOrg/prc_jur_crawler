@@ -150,6 +150,79 @@ test('TCE-PR: 4xx nao e repetido nem chamado de fora do ar', async () => {
   assert.equal(p.chamadas.length, 1);
 });
 
+// TJDFT: a sentinela de 29/11/2026 (domingo, 04:05) recebeu HTTP 503 do balanceador OpenShift do
+// JurisDF — 15 KB de HTML cuja mensagem é "Aplicação indisponível / A aplicação está fora do ar ou
+// está iniciando", e que declara as janelas de manutenção do próprio tribunal. Sem nome, isso saía
+// como `HTTP 503 no JurisDF: <!DOCTYPE html>` e entrava no Kaizen como `desconhecido`.
+const TJDFTNavigator = require('../src/TJDFTNavigator');
+
+const PAGINA_503 = `<!DOCTYPE html><html lang="pt-br"><head><title> 503 Erro - Mensagem</title>
+<style type="text/css">body { margin: 1em; }</style></head><body>
+<h1>Aplicação indisponível</h1>
+<button>Copiar as informações para atendimento</button><div>Copiado! As informações abaixo foram copiadas para a memória (clipboard).</div>
+<p>A aplicação está fora do ar ou está iniciando. O endereço digitado está incorreto.</p>
+<ul><li>Ambiente: Internet - Produção</li><li>Aplicação: vsi-ocp4hb1-internet-production-lb</li>
+<li>Código: 503</li><li>Transação: 6rq-hJbU-4WlD</li></ul>
+<p>Notícias de manutenções programadas - 0h de sábado às 22h de domingo - 0h às 6h dos demais dias da semana.</p>
+</body></html>`;
+
+const requisicoesFalsas = (...respostas) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async () => {
+      chamadas.push(1);
+      const [status, texto] = respostas[Math.min(chamadas.length - 1, respostas.length - 1)];
+      return { status, texto };
+    },
+  };
+};
+
+test('TJDFT: HTTP 503 passageiro e repetido e a busca segue', async () => {
+  const nav = new TJDFTNavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = requisicoesFalsas([503, PAGINA_503], [200, '{"totalizacao":{"total":3},"resultado":[]}']);
+  nav._requisitar = r.fn;
+  const out = await nav.buscar({ query: 'dano moral' });
+  assert.equal(out.totalizacao.total, 3);
+  assert.equal(r.chamadas.length, 2, 'repetiu o 503 uma vez');
+});
+
+test('TJDFT: HTTP 503 persistente vira "TJDFT fora do ar" com a mensagem do balanceador, sem HTML', async () => {
+  const nav = new TJDFTNavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = requisicoesFalsas([503, PAGINA_503]);
+  nav._requisitar = r.fn;
+  await assert.rejects(nav.buscarPorProcesso('0708965-46.2026.8.07.0000'), (e) => {
+    assert.match(e.message, /^TJDFT fora do ar: o JurisDF respondeu HTTP 503 em 3 tentativas/);
+    assert.match(e.message, /Aplicação indisponível/);
+    assert.match(e.message, /vsi-ocp4hb1-internet-production-lb/);
+    assert.match(e.message, /0h de sábado às 22h de domingo/);
+    assert.doesNotMatch(e.message, /<|DOCTYPE|margin/, 'nada de HTML na mensagem');
+    return true;
+  });
+  assert.equal(r.chamadas.length, 3);
+  assert.equal(classificar({ erro: 'TJDFT fora do ar: o JurisDF respondeu HTTP 503 em 3 tentativas', rota: null }), 'portal_fora');
+});
+
+test('TJDFT: 4xx nao e repetido nem chamado de fora do ar', async () => {
+  const nav = new TJDFTNavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = requisicoesFalsas([400, '{"erro":"tamanho acima de 30"}']);
+  nav._requisitar = r.fn;
+  await assert.rejects(nav.buscar({ query: 'x', tamanho: 30 }), (e) => {
+    assert.match(e.message, /^HTTP 400 no JurisDF: \{"erro"/);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 1, '4xx é contrato nosso: não repete');
+});
+
+test('TJDFT: resumoDaPaginaDeErro tira o HTML e o ruido do botao de copiar', () => {
+  const resumo = TJDFTNavigator.resumoDaPaginaDeErro(PAGINA_503);
+  assert.equal(resumo, 'Aplicação indisponível — a aplicação está fora do ar ou está iniciando'
+    + ' — aplicação vsi-ocp4hb1-internet-production-lb — transação 6rq-hJbU-4WlD');
+  assert.doesNotMatch(resumo, /clipboard|Copiar/, 'o texto do botão não diagnostica nada');
+  assert.equal(TJDFTNavigator.resumoDaPaginaDeErro('{"erro":"x"}'), '{"erro":"x"}', 'corpo sem HTML passa inteiro');
+});
+
 // TCDF: desde 29/11/2026 a página grande demais responde HTTP 502 do nginx que está na frente do
 // proxy PHP, e não mais HTTP 500 limpo nem 200 com fatal error. É a MESMA causa (memória), logo
 // reduzir resolve; só depois de reduzir até o piso é que o 502 vira "fora do ar".
