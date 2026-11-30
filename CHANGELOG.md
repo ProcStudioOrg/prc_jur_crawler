@@ -11,6 +11,41 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.4 — 30/11/2026
+
+Uma falha da sentinela, e ela não era do crawler: o backend do TJRO teve um episódio de
+não-resposta. O conserto é de tratamento e de nome — passa a repetir uma vez e a chamar a
+coisa de `portal_fora`. Sem mudança de contrato da API.
+
+- **TJRO — prazo estourado do backend repete uma vez e vira `TJRO fora do ar`.** A sentinela
+  de 29/11/2026 recebeu `Timeout em /search/varios_parametros/` numa busca que em 30/11/2026
+  responde em **1–3 s** — medido: `usucapiao` 1,4 s, `dano moral` 2,5 s, e o caso exato da
+  sentinela (`dano moral` + janela 30/08/2025–30/08/2026 + Turmas Recursais) devolvendo
+  **28.307 hits** sem demora. Não é o site mudando e **não é bloqueio**: o corpo não era a
+  página de bloqueio do WAF e o erro não era de parser (`HPE_*`), os dois modos que o
+  Navigator já traduzia. `_post` não tinha retry, logo um único estouro de 90 s matava a
+  busca inteira, e a mensagem crua entrava no Kaizen como classe `timeout` — "busca lenta
+  nossa" — quando o servidor do tribunal simplesmente não respondeu. Agora `_post` envelopa
+  `_postUmaVez`, repete **uma vez** (5 s de espera) e, se estourar nas duas, responde
+  `TJRO fora do ar: … não respondeu em 90000ms em 2 tentativas` (classe `portal_fora`, como
+  CARF e TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3).
+  🔴 **O retry é só para o timeout:** `BloqueioTJROError` sobe na primeira vez, sem segunda
+  tentativa — o rate limit é por IP e **piora com insistência**. HTTP de erro e resposta
+  não-JSON também sobem direto, que é contrato e não prazo. `human-codegen/TJRO/` não foi
+  tocado de propósito: nada no portal mudou.
+
+### Medido e não consertado
+
+- **TCE-BA continua fora, e o modo mudou.** O host `proinfo.tce.ba.gov.br` está no ar
+  (`obterDecisoes` sem filtro devolve HTTP 400 `NegocioException` em 0,5 s), mas
+  `obterDecisoes` **com termo agora pendura**: `termo=licitacao` estourou **90 s com 0 bytes**
+  tanto com `qtRegistros=200` quanto com `5`, e o crawler passou de 280 s nas três tentativas.
+  Era HTTP 500 `AmbienteException` desde 28/11. Problema do servidor do tribunal, nada a
+  consertar no crawler — mas, como pendura, a falha pode voltar como `timeout` em vez de
+  `portal_fora`.
+- **TRT9 voltou.** `jur trt9 -q "dano moral" -m 1` devolve `success:true` pela rota local; o
+  403 era o IP de saída do fornecedor remoto, não o portal nem o crawler.
+
 ## 1.5.3 — 29/11/2026
 
 Duas falhas da sentinela, as duas do lado do tribunal: o TCDF rotacionou a intermediária do
