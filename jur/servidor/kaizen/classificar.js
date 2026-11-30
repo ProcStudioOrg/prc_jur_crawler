@@ -6,6 +6,9 @@ const { FALHA_DO_FORNECEDOR } = require('../navegadores/remotos');
 // acordaos.economia.gov.br:443 não completou a conexão em 15000ms", "TCE-BA fora do ar:
 // obterDecisoes respondeu HTTP 500 em 3 tentativas". Vem antes do timeout: a mensagem do CARF não
 // é estouro de busca lenta, e misturar as duas esconderia qual é qual no painel.
+// Desde a 1.5.4 o TJRO entra aqui também: o backend do JURIS responde a busca em 1-3 s, logo um
+// prazo estourado nas DUAS tentativas é não-resposta do servidor dele, e a mensagem diz
+// "TJRO fora do ar: /search/varios_parametros/ não respondeu em 90000ms em 2 tentativas".
 const PORTAL_FORA = /\bfora do ar\b/i;
 
 const REMOTO_INDISPONIVEL = /Nenhum navegador remoto disponível|Não foi possível conectar ao navegador remoto|Navegador remoto não configurado/i;
@@ -16,7 +19,7 @@ const CAPTCHA = /captcha|turnstile|recaptcha|verificação ainda não foi conclu
 const TIMEOUT_DO_EXECUTOR = /^timeout ap[oó]s \d+\s*ms/i;
 // Timeout de qualquer outra origem: Playwright ("Timeout 30000ms exceeded", "TimeoutError") e
 // cada Navigator com sua redação — "Timeout após 60000ms: <url>" (CARF, STF,
-// TJCE), "timeout em /search/varios_parametros/" (TJRO), "timeout falando com o graphql do TJBA",
+// TJCE), "timeout falando com o graphql do TJBA",
 // "timeout de 30000ms em /jurisprudences/search" (TJPI). Reconhecer a palavra basta e é o que
 // importa: só a classe 'timeout' recebe retentativa e alimenta o disjuntor da sentinela; em
 // 'desconhecido' a falha passa direto. Vem depois da regra de seletor, senão rouba o call log do

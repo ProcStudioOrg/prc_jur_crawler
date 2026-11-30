@@ -224,6 +224,21 @@ não fazer retry agressivo.
    **Por isso o throttle de 1,2 s não é otimização.** O Navigator traduz o erro na causa
    real e para em vez de insistir.
 
+4. ⚠️ **E um quarto modo, que não é bloqueio: o backend simplesmente não responde.**
+   A sentinela de 29/11/2026 recebeu `Timeout em /search/varios_parametros/` numa busca
+   que em 30/11/2026 responde em **1–3 s** — medido: `usucapiao` 1,4 s, `dano moral`
+   2,5 s, e o caso exato da sentinela (`dano moral` + janela 30/08/2025–30/08/2026 +
+   Turmas Recursais) devolvendo 28.307 hits sem demora. Não é o site mudando, não é
+   rate limit (o corpo não é página de bloqueio e o erro não é de parser): é episódio
+   de não-resposta do servidor do tribunal.
+
+   ✅ Desde a **1.5.4** o Navigator **repete uma vez** o pedido que estourou o prazo
+   (5 s de espera) e, se estourar nas duas, diz **`TJRO fora do ar: ...`** — que o
+   Kaizen classifica como `portal_fora`, não como `timeout` nosso.
+   🔴 **O retry é SÓ para o timeout.** Bloqueio do WAF sobe na primeira vez, sem nova
+   tentativa: o rate limit é por IP e **piora com insistência**. HTTP de erro e resposta
+   não-JSON também sobem direto — não é prazo, é contrato.
+
 ## Verificação
 
 Não há permalink, então a prova é a reconsulta:

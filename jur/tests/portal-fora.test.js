@@ -274,3 +274,83 @@ test('TCDF: HTTP 500 continua com o diagnostico das tres causas, sem virar "fora
     return true;
   });
 });
+
+// TJRO: a sentinela de 29/11/2026 recebeu "Timeout em /search/varios_parametros/" (falha 238 do
+// FFD) numa busca que em 30/11/2026 responde em 1–3 s — inclusive no caso exato da sentinela
+// ("dano moral" + janela 30/08/2025–30/08/2026 + Turmas Recursais: 28.307 hits). Sem retry e sem
+// nome, um estouro de prazo do servidor do tribunal entrava no Kaizen como `timeout`, como se
+// fosse busca lenta nossa. ⚠️ Repete SÓ o timeout: o rate limit por IP do WAF piora com
+// insistência, então `BloqueioTJROError` sobe na primeira vez.
+const { TJRONavigator, BloqueioTJROError } = require('../src/TJRONavigator');
+
+const ESPERADO = { hits: { total: { value: 12597, relation: 'eq' }, hits: [{ _id: 'x', _source: {} }] } };
+const postsTJRO = (...respostas) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (path) => {
+      chamadas.push(path);
+      const r = respostas[Math.min(chamadas.length - 1, respostas.length - 1)];
+      if (r === 'timeout') {
+        const e = new Error('Timeout em /search/varios_parametros/');
+        e.timeoutDeRede = true;
+        throw e;
+      }
+      if (r instanceof Error) throw r;
+      return r;
+    },
+  };
+};
+
+test('TJRO: timeout passageiro e repetido e a busca segue', async () => {
+  const nav = new TJRONavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsTJRO('timeout', ESPERADO);
+  nav._postUmaVez = p.fn;
+  const j = await nav.buscar({ query: 'dano moral' });
+  assert.equal(j.hits.total.value, 12597);
+  assert.equal(p.chamadas.length, 2, 'repetiu o timeout uma vez');
+  assert.equal(p.chamadas[0], p.chamadas[1], 'repete o MESMO pedido');
+});
+
+test('TJRO: timeout persistente vira "TJRO fora do ar", nao "Timeout em /search/..."', async () => {
+  const nav = new TJRONavigator({ log: () => {}, retryDelayMs: 1, timeout: 90000 });
+  const p = postsTJRO('timeout');
+  nav._postUmaVez = p.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.match(e.message, /^TJRO fora do ar: \/search\/varios_parametros\/ não respondeu em 90000ms em 2 tentativas/);
+    assert.match(e.message, /erro do servidor do tribunal/);
+    assert.doesNotMatch(e.message, /^Timeout em/);
+    return true;
+  });
+  assert.equal(p.chamadas.length, 2);
+  assert.equal(classificar({ erro: 'TJRO fora do ar: /search/varios_parametros/ não respondeu em 90000ms em 2 tentativas', rota: null }), 'portal_fora');
+});
+
+test('TJRO: bloqueio do WAF NAO e repetido nem chamado de fora do ar', async () => {
+  const nav = new TJRONavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsTJRO(new BloqueioTJROError('O WAF do TJRO bloqueou o acesso por "suspeita de robotização"'));
+  nav._postUmaVez = p.fn;
+  await assert.rejects(nav.buscar({ query: 'x' }), (e) => {
+    assert.equal(e.name, 'BloqueioTJROError');
+    assert.doesNotMatch(e.message, /fora do ar/, 'bloqueio por IP nao e queda do portal');
+    return true;
+  });
+  assert.equal(p.chamadas.length, 1, 'rate limit por IP piora com insistencia: nao repete');
+});
+
+test('TJRO: HTTP de erro e resposta nao-JSON sobem direto, sem retry e sem "fora do ar"', async () => {
+  for (const erro of [
+    new Error('HTTP 500 em /search/varios_parametros/: Server Error (500)'),
+    new Error('Resposta não-JSON em /search/varios_parametros/: <html>'),
+  ]) {
+    const nav = new TJRONavigator({ log: () => {}, retryDelayMs: 1 });
+    const p = postsTJRO(erro);
+    nav._postUmaVez = p.fn;
+    await assert.rejects(nav.buscar({ query: 'x' }), (e) => {
+      assert.equal(e.message, erro.message);
+      assert.doesNotMatch(e.message, /fora do ar/, 'nao e prazo, e contrato');
+      return true;
+    });
+    assert.equal(p.chamadas.length, 1);
+  }
+});

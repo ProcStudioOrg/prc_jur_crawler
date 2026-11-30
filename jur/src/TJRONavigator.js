@@ -95,6 +95,13 @@ const OFFSET_MAX = 10000;
 /** `size`: 500 medido OK; não há teto conhecido, mas payload grande é caro. */
 const SIZE_MAX = 500;
 
+/**
+ * Prefixo das falhas em que o problema é do servidor do TJRO (prazo estourado em
+ * todas as tentativas, sem um byte de resposta). O classificador do Kaizen lê
+ * "fora do ar" como `portal_fora` — a classe que diz "não é o crawler".
+ */
+const FORA_DO_AR = 'TJRO fora do ar';
+
 class BloqueioTJROError extends Error {
   constructor(msg) {
     super(msg);
@@ -104,10 +111,17 @@ class BloqueioTJROError extends Error {
 }
 
 class TJRONavigator {
-  constructor({ timeout = 90000, log = console.log, throttleMs = THROTTLE_MS } = {}) {
+  constructor({
+    timeout = 90000, log = console.log, throttleMs = THROTTLE_MS,
+    retriesTimeout = 1, retryDelayMs = 5000,
+  } = {}) {
     this.timeout = timeout;
     this.log = log;
     this.throttleMs = throttleMs;
+    // Quantas vezes repetir um pedido que ESTOUROU O PRAZO sem um byte de resposta.
+    // Ver `_post`: é só para o timeout, nunca para bloqueio do WAF.
+    this.retriesTimeout = retriesTimeout;
+    this.retryDelayMs = retryDelayMs;
     this._ultimaRequisicao = 0;
   }
 
@@ -129,7 +143,58 @@ class TJRONavigator {
     return /^HPE_/.test(cod) || cod === 'ECONNRESET';
   }
 
+  /**
+   * O pedido que estourou o prazo sem receber um byte. É o único erro que `_post`
+   * repete — ver o bloco de `_post`.
+   */
+  static _erroDeTimeout(e) {
+    return e?.timeoutDeRede === true;
+  }
+
+  /**
+   * Repete o pedido que ESTOUROU O PRAZO e, se o prazo estourar em todas as
+   * tentativas, chama a coisa pelo nome: "TJRO fora do ar".
+   *
+   * 🔴 O QUE ISTO CONSERTA (sentinela de 29/11/2026, falha 238 do FFD). O backend
+   * responde a busca em **1–3 s** (medido em 30/11/2026: `usucapiao` 1,4 s,
+   * `dano moral` 2,5 s, o caso exato da sentinela — `dano moral` + janela de
+   * 30/08/2025 a 30/08/2026 + Turmas Recursais — 28.307 hits sem demora). Quando ele
+   * entra num episódio de não-resposta, um único estouro de 90 s matava a busca
+   * inteira com `Timeout em /search/varios_parametros/` — mensagem que o
+   * classificador do Kaizen lê como `timeout`/falha nossa, quando o que houve foi o
+   * servidor do tribunal não responder. É o mesmo tratamento que CARF e TCE-BA
+   * receberam na 1.5.1, e TCE-PR e TJDFT na 1.5.3.
+   *
+   * ⚠️ REPETE SÓ O TIMEOUT, NUNCA O BLOQUEIO. O rate limit por IP do WAF dura
+   * dezenas de minutos e **piora com insistência** (ver o bloco 🔴 no topo do
+   * arquivo): `BloqueioTJROError` sobe na primeira vez, sem nova tentativa. HTTP de
+   * erro e resposta não-JSON também sobem direto — não é prazo, é contrato.
+   */
   async _post(path, payload) {
+    for (let tentativa = 0; ; tentativa++) {
+      try {
+        return await this._postUmaVez(path, payload);
+      } catch (e) {
+        if (!TJRONavigator._erroDeTimeout(e) || tentativa >= this.retriesTimeout) {
+          if (TJRONavigator._erroDeTimeout(e)) {
+            throw new Error(
+              `${FORA_DO_AR}: ${path} não respondeu em ${this.timeout}ms em ` +
+                `${this.retriesTimeout + 1} tentativas (erro do servidor do tribunal; ` +
+                'o backend do JURIS responde esta busca em 1–3 s quando está no ar).',
+            );
+          }
+          throw e;
+        }
+        const espera = this.retryDelayMs * (tentativa + 1);
+        this.log(
+          `   ${path} nao respondeu em ${this.timeout}ms; nova tentativa em ${espera / 1000}s`,
+        );
+        await new Promise((r) => setTimeout(r, espera));
+      }
+    }
+  }
+
+  async _postUmaVez(path, payload) {
     await this._esperarThrottle();
     const body = JSON.stringify(payload);
     return new Promise((resolve, reject) => {
@@ -174,7 +239,14 @@ class TJRONavigator {
           });
         },
       );
-      req.on('timeout', () => req.destroy(new Error(`Timeout em ${path}`)));
+      req.on('timeout', () => {
+        // Marcado para que `_post` o reconheça e repita — é o único erro repetível
+        // deste Navigator. A mensagem crua fica para o caso de alguém chamar
+        // `_postUmaVez` direto; quem passa por `_post` recebe "TJRO fora do ar".
+        const e = new Error(`Timeout em ${path}`);
+        e.timeoutDeRede = true;
+        req.destroy(e);
+      });
       req.on('error', (e) => {
         if (TJRONavigator._erroDeBloqueio(e)) {
           return reject(
@@ -281,5 +353,5 @@ class TJRONavigator {
 
 module.exports = {
   TJRONavigator, BloqueioTJROError, TIPOS, TOTAL_BASE,
-  TURMAS_RECURSAIS, OFFSET_MAX, SIZE_MAX, HOST, ORIGIN, THROTTLE_MS,
+  TURMAS_RECURSAIS, OFFSET_MAX, SIZE_MAX, HOST, ORIGIN, THROTTLE_MS, FORA_DO_AR,
 };
