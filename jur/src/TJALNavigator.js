@@ -80,6 +80,30 @@ const URL_CONSULTA = `${BASE}/consultaCompleta.do`;
 const URL_RESULTADO = `${BASE}/resultadoCompleta.do`;
 const URL_PAGINA = `${BASE}/trocaDePagina.do`;
 const URL_ARQUIVO = `${BASE}/getArquivo.do`;
+/**
+ * Grid "Relatores" (popup do botão de procurar ao lado de `nmAgente`). Casa por
+ * TRECHO do nome cadastrado e devolve uma linha por entidade, com
+ * `codigoCr`/`codigoTr` em `beanValue` de células ocultas. Mesmos endpoints do
+ * cjsg do TJMS — ver `TJMSNavigator`.
+ */
+const URL_GRID_AGENTE = `${BASE}/jsp/search/searchAgente.jsp`;
+/**
+ * Autocomplete do mesmo campo. Medido em 01/12/2026: **sem ele a grid devolve
+ * HTTP 200 com ZERO linhas**, porque é ele que grava a consulta na JSESSIONID.
+ */
+const URL_AJAX_AGENTE = `${BASE}/AjaxServlet.ajax`;
+
+/**
+ * 🔴 Prefixo de erro que o Kaizen (`servidor/kaizen/classificar.js`) lê como
+ * `portal_fora` — "não é o crawler, é o servidor do tribunal".
+ *
+ * Só é usado depois de PROVAR que o cjsg não respondeu: duas tentativas sem
+ * resposta dentro do prazo, ou duas tentativas devolvendo a tela de consulta
+ * no lugar do resultado. Medido em 01/12/2026, 12 buscas seguidas nos dois nós
+ * do balanceador (`.cjsg1` e `.cjsg2`): **1,3 s a 4,0 s**, totais idênticos.
+ * Prazo de 90 s estourado aqui é não-resposta, não "busca lenta".
+ */
+const FORA_DO_AR = 'TJAL fora do ar';
 
 /**
  * Campos que a tela envia sempre, mesmo vazios. Omitir muda o resultado.
@@ -223,13 +247,52 @@ class TJALNavigator {
     this.timeout = options.timeout ?? 90000;
     this.log = options.log ?? (() => {});
     this.cookie = null;
+    this.tentativas = options.tentativas ?? 2;
+    this.esperaRetentativaMs = options.esperaRetentativaMs ?? 5000;
     this.userAgent = options.userAgent ??
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
   }
 
+  /**
+   * Envelope de retentativa do `_fetchUmaVez`.
+   *
+   * 🔴 **Repete SÓ o prazo estourado.** HTTP de erro, resposta sem corpo e
+   * qualquer outra exceção sobem na primeira vez: isso é contrato, não prazo, e
+   * insistir não muda a resposta. Estourar as DUAS tentativas vira
+   * `TJAL fora do ar: …`, que o Kaizen classifica como `portal_fora`.
+   *
+   * O erro cru do Node para um `AbortController` sem motivo é
+   * `This operation was aborted` — sem tribunal, sem rota e sem a palavra
+   * "timeout", então o classificador o jogava em `desconhecido`, a única classe
+   * que a sentinela **não** retenta. Era a falha 252 do FFD (01/12/2026).
+   * Mesmo tratamento de CARF e TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3 e
+   * TJRO na 1.5.4.
+   */
   async _fetch(url, options = {}) {
+    const rota = String(url).replace(BASE, '').split('?')[0] || '/';
+    let ultimo = null;
+    for (let tentativa = 1; tentativa <= this.tentativas; tentativa++) {
+      try {
+        return await this._fetchUmaVez(url, options);
+      } catch (err) {
+        if (!err || !err.timeoutDeRede) throw err;
+        ultimo = err;
+        if (tentativa < this.tentativas) {
+          this.log(`⚠️  O cjsg do TJAL não respondeu ${rota} em ${this.timeout}ms ` +
+            `(tentativa ${tentativa}/${this.tentativas}); repetindo em ${this.esperaRetentativaMs}ms.`);
+          await new Promise((r) => setTimeout(r, this.esperaRetentativaMs));
+        }
+      }
+    }
+    throw new Error(`${FORA_DO_AR}: ${rota} não respondeu em ${this.timeout}ms em ` +
+      `${this.tentativas} tentativas (o cjsg responde a busca em 1–4 s quando está no ar; ` +
+      `erro cru: ${ultimo?.message ?? 'prazo estourado'})`);
+  }
+
+  async _fetchUmaVez(url, options = {}) {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), this.timeout);
+    let estourou = false;
+    const t = setTimeout(() => { estourou = true; ctrl.abort(); }, this.timeout);
     try {
       const res = await fetch(url, {
         ...options,
@@ -248,6 +311,16 @@ class TJALNavigator {
         if (c.startsWith('JSESSIONID=')) this.cookie = c.split(';')[0];
       }
       return res;
+    } catch (err) {
+      // marca o prazo estourado para o `_fetch` saber o que pode repetir. O
+      // abort de um AbortController sem motivo chega como `AbortError:
+      // This operation was aborted`, sem a palavra "timeout".
+      if (estourou || err?.name === 'AbortError' || err?.name === 'TimeoutError') {
+        const e = new Error(`o cjsg do TJAL não respondeu em ${this.timeout}ms (${err?.message ?? 'abortado'})`);
+        e.timeoutDeRede = true;
+        throw e;
+      }
+      throw err;
     } finally {
       clearTimeout(t);
     }
@@ -271,7 +344,32 @@ class TJALNavigator {
     campos[escopo] = filtros.query ?? '';
 
     if (filtros.processo) campos['dados.nuProcOrigem'] = filtros.processo;
-    if (filtros.relator) campos.nmAgente = filtros.relator;
+
+    // 🔴 O cjsg do TJAL NÃO filtra por `nmAgente` (texto livre): medido em
+    // 01/12/2026, `dano moral` em ago/2026 devolve **1.416** com o nome certo,
+    // com o nome sem acento E com um nome inventado ("Zzzz Nao Existe Xyz") —
+    // o mesmo total da busca sem relator nenhum. `-r` solto era um no-op
+    // silencioso, que a sentinela não pegava porque a página 1 vinha
+    // dominada por aquele relator de qualquer jeito.
+    // Quem filtra é a ENTIDADE escolhida no popup "Relatores":
+    // `agenteSelectedEntitiesList` + contadores + `dados.agentes[i].*`. Com a
+    // entidade 11460 o mesmo recorte cai para **190** e os 20 cards são todos
+    // dela. Mesma armadilha e mesmo conserto do TJMS (24/10/2026); o crawler
+    // resolve o trecho do nome na grid (`resolverRelatores`).
+    const agentes = Array.isArray(filtros.agentes) ? filtros.agentes.filter((a) => a && a.codigoCr) : [];
+    if (agentes.length) {
+      campos.agenteSelectedEntitiesList = agentes.map((a, i) =>
+        `DivID=divagente${a.codigoCr};${a.codigoTr};^dados.agentes[${i}].codigoCr=${a.codigoCr}` +
+        `^dados.agentes[${i}].codigoTr=${a.codigoTr}^dados.agentes[${i}].nmAgente=${encodeURIComponent(encodeURIComponent(a.nome))}$`).join('');
+      campos.contadoragente = String(agentes.length);
+      campos.contadorMaioragente = String(agentes.length);
+      campos.codigoCr = agentes.length === 1 ? agentes[0].codigoCr : '';
+      campos.codigoTr = agentes.length === 1 ? agentes[0].codigoTr : '';
+      campos.nmAgente = agentes.length === 1 ? agentes[0].nome : `${agentes.length} Registros selecionados`;
+    } else if (filtros.relator) {
+      // só espelha a tela: sem entidade isto NÃO filtra (ver acima)
+      campos.nmAgente = filtros.relator;
+    }
     if (filtros.dataJulgamentoInicio) campos['dados.dtJulgamentoInicio'] = filtros.dataJulgamentoInicio;
     if (filtros.dataJulgamentoFim) campos['dados.dtJulgamentoFim'] = filtros.dataJulgamentoFim;
     if (filtros.dataPublicacaoInicio) campos['dados.dtPublicacaoInicio'] = filtros.dataPublicacaoInicio;
@@ -280,9 +378,76 @@ class TJALNavigator {
     campos['dados.ordenarPor'] = filtros.ordem ?? TJALNavigator.ORDENS.publicacao;
 
     for (const [k, v] of Object.entries(campos)) p.append(k, v);
+    agentes.forEach((a, i) => {
+      p.append(`dados.agentes[${i}].codigoCr`, a.codigoCr);
+      p.append(`dados.agentes[${i}].codigoTr`, a.codigoTr);
+      p.append(`dados.agentes[${i}].nmAgente`, a.nome);
+    });
     for (const o of filtros.origens ?? ['T']) p.append('dados.origensSelecionadas', o);
     for (const t of filtros.tipos ?? ['A']) p.append('tipoDecisaoSelecionados', t);
     return p.toString();
+  }
+
+  /**
+   * Resolve um trecho de nome na grid "Relatores" do popup — a mesma consulta
+   * que a tela faz. Devolve as entidades que CONTÊM o trecho, cada uma
+   * `{ codigoCr, codigoTr, nome }`.
+   *
+   * Medido em 01/12/2026, e **duas diferenças contra o TJMS que não se herdam**:
+   *   - ✅ **Acento NÃO conta aqui.** `Maria Lucia de Fatima Barbosa Piraua`
+   *     e `Piraua` acham as mesmas entidades que as formas acentuadas. No TJMS
+   *     o acento conta — não copie a mensagem de erro de lá.
+   *   - ⚠️ **Um mesmo magistrado tem mais de uma entidade**: `Pirauá` devolve
+   *     `Juíza Conv. Maria Lúcia de Fátima Barbosa Pirauá` [11460] e
+   *     `Maria Lúcia Fátima Barbosa Pirauá` [2048]. Só uma costuma ter
+   *     acórdãos, por isso o crawler manda TODAS — o cjsg aceita seleção
+   *     múltipla e une os resultados.
+   *
+   * ⚠️ **O autocomplete é obrigatório antes da grid**: medido, sem ele a grid
+   * responde HTTP 200 com zero linhas e o relator "não existiria".
+   *
+   * 📌 As Turmas Recursais TÊM entidade no cadastro (`Juiz 1 Turma Recursal
+   * Unificada` [11461] e irmãs, 7 linhas para o trecho "Turma Recursal"), então
+   * `--origem turmas` com `-r` é filtrável — pelo rótulo genérico, nunca por
+   * nome de pessoa (ver CLAUDE-TJAL.md §1).
+   */
+  async resolverRelatores(trecho) {
+    const texto = String(trecho ?? '').trim();
+    if (!texto) return [];
+    await this.iniciar();
+    const ajax = new URLSearchParams({
+      tagId: 'agente', property: 'nmAgente', value: texto, filtroValue: '', component: 'inputSelect',
+      bind_codigoCr: 'codigoCr', bind_codigoTr: 'codigoTr', bind_nmAgente: 'nmAgente', useAction: 'false',
+      SpwInputSelectRequestOrigin: 'InputSelectAutoComplete', currentTime: String(Date.now()),
+    });
+    const ra = await this._fetch(`${URL_AJAX_AGENTE}?${ajax.toString()}`, { method: 'GET' });
+    await ra.arrayBuffer(); // ISO-8859-1; o conteúdo não importa, a grid é quem lista
+    if (ra.status !== 200) throw new Error(`autocomplete de relatores do cjsg do TJAL respondeu HTTP ${ra.status}`);
+    const q = new URLSearchParams({
+      nmAgente: texto, reference: 'nmAgente', idObjRetorno: 'agente', multiselection: 'true',
+      inputSelectId: 'agente', CurrentMultSelecaoId: 'agente', multSelecaoProperty: 'dados.agentes',
+      gotInputParam: 'false', bind_codigoCr: 'codigoCr', bind_codigoTr: 'codigoTr', bind_nmAgente: 'nmAgente',
+      useAction: 'false', SpwInputSelectRequestOrigin: 'InputSelectSearchGrid', desabilitarSelecionados: 'false',
+      multiselectinputselect: 'true',
+    });
+    const res = await this._fetch(`${URL_GRID_AGENTE}?${q.toString()}`, { method: 'GET' });
+    const html = await res.text();
+    if (res.status !== 200) throw new Error(`grid de relatores do cjsg do TJAL respondeu HTTP ${res.status}`);
+    return TJALNavigator.parsearGridAgentes(html);
+  }
+
+  /** Linhas da grid Relatores → `[{ codigoCr, codigoTr, nome }]`. */
+  static parsearGridAgentes(html) {
+    const out = [];
+    const celula = (tr, prop) => (tr.match(new RegExp(`beanValue="([^"]*)"[^>]*property="${prop}"`, 'i')) || [])[1];
+    for (const m of String(html).matchAll(/<tr[^>]*id="linha_\d+"[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const tr = m[1];
+      const codigoCr = celula(tr, 'codigoCr');
+      const codigoTr = celula(tr, 'codigoTr') || codigoCr;
+      const nome = (tr.match(/property="nmAgente"[^>]*title="([^"]*)"/i) || [])[1];
+      if (codigoCr && nome) out.push({ codigoCr, codigoTr, nome: decodeEntidades(nome).trim() });
+    }
+    return out;
   }
 
   /**
@@ -290,6 +455,30 @@ class TJALNavigator {
    * A sessão criada aqui é o que permite paginar depois.
    */
   async buscar(filtros = {}) {
+    const temCriterio = Boolean(String(filtros.query ?? '').trim() || String(filtros.processo ?? '').trim());
+    let ultima = null;
+    for (let tentativa = 1; tentativa <= this.tentativas; tentativa++) {
+      ultima = await this._buscarUmaVez(filtros);
+      // formulário de volta COM critério e dentro de 1 ano não é zero e não é
+      // recusa conhecida: é o cjsg não respondendo à consulta. Medido em
+      // 01/12/2026 — zero genuíno vem como `totais={"A":0}` com a tela de
+      // resultado (69 KB); só a busca SEM critério nenhum devolve a tela de
+      // consulta legitimamente ("não existe listar tudo"). Repetir uma vez
+      // costuma cair no outro nó do balanceador.
+      if (!ultima.formularioDeVolta || ultima.avisoIntervalo || !temCriterio) return ultima;
+      if (tentativa < this.tentativas) {
+        this.log('⚠️  O cjsg do TJAL devolveu a tela de consulta no lugar do resultado ' +
+          `(tentativa ${tentativa}/${this.tentativas}); repetindo em ${this.esperaRetentativaMs}ms.`);
+        await new Promise((r) => setTimeout(r, this.esperaRetentativaMs));
+      }
+    }
+    throw new Error(`${FORA_DO_AR}: o cjsg devolveu a tela de consulta no lugar do resultado em ` +
+      `${this.tentativas} tentativas, com critério de busca e intervalo dentro de 1 ano ` +
+      '(busca não respondida). Se isto PERSISTIR, não é o portal instável: confira se o ' +
+      'formulário ganhou campo obrigatório novo — ver CLAUDE-TJAL.md §3 e §11');
+  }
+
+  async _buscarUmaVez(filtros = {}) {
     const res = await this._fetch(URL_RESULTADO, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },

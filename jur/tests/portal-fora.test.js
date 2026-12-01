@@ -354,3 +354,134 @@ test('TJRO: HTTP de erro e resposta nao-JSON sobem direto, sem retry e sem "fora
     assert.equal(p.chamadas.length, 1);
   }
 });
+
+// ---------------------------------------------------------------- TJAL (cjsg)
+// A sentinela de 01/12/2026 pegou TRÊS dos quatro casos do TJAL caídos na MESMA janela de cinco
+// minutos (falhas 251 e 252 do FFD): dois `vazio_suspeito` e um erro cru "This operation was
+// aborted". Medido horas depois: as quatro buscas respondem em 1,3-4,0 s, nos dois nós do
+// balanceador (.cjsg1 e .cjsg2), com totais identicos — era o portal, nao o crawler.
+// O que estava errado do nosso lado era o nome e o tratamento:
+//   - o abort do AbortController chega como "This operation was aborted", sem tribunal, sem rota
+//     e sem a palavra "timeout": o classificador o jogava em `desconhecido`, a UNICA classe que a
+//     sentinela nao retenta;
+//   - a tela de consulta devolvida no lugar do resultado virava `success:true` com zero julgado,
+//     isto e, `vazio_suspeito` — "filtro quebrado" — em vez de "o portal nao respondeu".
+const TJALNavigator = require('../src/TJALNavigator');
+
+const respostaHtml = (html, status = 200) => ({
+  status,
+  text: async () => html,
+  arrayBuffer: async () => Buffer.from(html),
+  headers: { getSetCookie: () => [], get: () => 'text/html' },
+});
+const TELA_RESULTADO = '<input id="totalResultadoAba-A" type="hidden" value="7" />'
+  + '<div id="divDadosResultado-A"></div>';
+const TELA_CONSULTA = '<form id="formularioConsulta"><input name="dados.buscaEmenta" /></form>';
+const TELA_ZERO = '<input id="totalResultadoAba-A" type="hidden" value="0" />'
+  + '<div id="divDadosResultado-A"></div>';
+
+/** Sequencia de respostas do `_fetch`; 'timeout' finge o prazo estourado como o `_fetchUmaVez` faz. */
+const fetchesTJAL = (...lista) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (url, options) => {
+      chamadas.push({ url, body: options?.body });
+      const r = lista[Math.min(chamadas.length - 1, lista.length - 1)];
+      if (r === 'timeout') {
+        const e = new Error('o cjsg do TJAL não respondeu em 90000ms (This operation was aborted)');
+        e.timeoutDeRede = true;
+        throw e;
+      }
+      if (r instanceof Error) throw r;
+      return r;
+    },
+  };
+};
+
+test('TJAL: prazo estourado passageiro e repetido e a busca segue', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const f = fetchesTJAL('timeout', respostaHtml(TELA_RESULTADO));
+  nav._fetchUmaVez = f.fn;
+  const r = await nav.buscar({ query: 'dano moral' });
+  assert.equal(r.total, 7);
+  assert.equal(f.chamadas.length, 2, 'repetiu o prazo estourado uma vez');
+  assert.equal(f.chamadas[0].body, f.chamadas[1].body, 'repete o MESMO pedido');
+});
+
+test('TJAL: prazo estourado persistente vira "TJAL fora do ar", nao "This operation was aborted"', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1, timeout: 90000 });
+  const f = fetchesTJAL('timeout');
+  nav._fetchUmaVez = f.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.match(e.message, /^TJAL fora do ar: \/resultadoCompleta\.do não respondeu em 90000ms em 2 tentativas/);
+    assert.match(e.message, /responde a busca em 1–4 s/);
+    return true;
+  });
+  assert.equal(f.chamadas.length, 2);
+  assert.equal(classificar({ erro: 'TJAL fora do ar: /resultadoCompleta.do não respondeu em 90000ms em 2 tentativas', rota: null }), 'portal_fora');
+  assert.equal(classificar({ erro: 'This operation was aborted', rota: null }), 'desconhecido',
+    'o erro cru nao tinha classe util: e por isso que ele foi renomeado');
+});
+
+test('TJAL: HTTP de erro sobe direto, sem retry e sem "fora do ar"', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const f = fetchesTJAL(respostaHtml('<html>erro</html>', 503));
+  nav._fetchUmaVez = f.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.equal(e.message, 'cjsg respondeu HTTP 503');
+    assert.doesNotMatch(e.message, /fora do ar/, 'status e contrato, nao prazo');
+    return true;
+  });
+  assert.equal(f.chamadas.length, 1);
+});
+
+test('TJAL: tela de consulta no lugar do resultado e repetida e, se persistir, vira "fora do ar"', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const bom = fetchesTJAL(respostaHtml(TELA_CONSULTA), respostaHtml(TELA_RESULTADO));
+  nav._fetchUmaVez = bom.fn;
+  assert.equal((await nav.buscar({ query: 'dano moral' })).total, 7, 'a segunda tentativa respondeu');
+  assert.equal(bom.chamadas.length, 2);
+
+  const nav2 = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const ruim = fetchesTJAL(respostaHtml(TELA_CONSULTA));
+  nav2._fetchUmaVez = ruim.fn;
+  await assert.rejects(nav2.buscar({ processo: '0701003-66.2026.8.02.0046' }), (e) => {
+    assert.match(e.message, /^TJAL fora do ar: o cjsg devolveu a tela de consulta no lugar do resultado em 2 tentativas/);
+    assert.match(e.message, /campo obrigatório novo/, 'o proximo fixer precisa da outra hipotese');
+    return true;
+  });
+  assert.equal(ruim.chamadas.length, 2);
+});
+
+test('TJAL: zero genuino continua zero — nao e "fora do ar" nem retentativa', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const f = fetchesTJAL(respostaHtml(TELA_ZERO));
+  nav._fetchUmaVez = f.fn;
+  const r = await nav.buscar({ query: '"zzqq termo que nao existe"' });
+  // medido em 01/12/2026: processo inexistente, numero mal formado e termo sem resultado
+  // devolvem todos `totais={"A":0}` com a tela de RESULTADO; so a busca sem critério nenhum
+  // devolve a tela de consulta.
+  assert.deepEqual(r.totais, { A: 0 });
+  assert.equal(r.formularioDeVolta, false);
+  assert.equal(f.chamadas.length, 1, 'zero do tribunal nao se repete: a resposta veio');
+});
+
+test('TJAL: busca sem criterio nenhum segue sendo recusa conhecida, nao "fora do ar"', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const f = fetchesTJAL(respostaHtml(TELA_CONSULTA));
+  nav._fetchUmaVez = f.fn;
+  const r = await nav.buscar({});
+  assert.equal(r.formularioDeVolta, true, 'nao existe "listar tudo" no cjsg: a recusa e legitima');
+  assert.equal(f.chamadas.length, 1, 'sem critério nao ha o que repetir');
+});
+
+test('TJAL: intervalo acima de 1 ano continua recusa com aviso, nao "fora do ar"', async () => {
+  const nav = new TJALNavigator({ log: () => {}, esperaRetentativaMs: 1 });
+  const aviso = TELA_CONSULTA + '<div>A faixa entre data de inicio e data de fim deve ser de no máximo 1 ano</div>';
+  const f = fetchesTJAL(respostaHtml(aviso));
+  nav._fetchUmaVez = f.fn;
+  const r = await nav.buscar({ query: 'dano moral', dataJulgamentoInicio: '01/01/2025', dataJulgamentoFim: '01/01/2026' });
+  assert.equal(r.avisoIntervalo, true);
+  assert.equal(f.chamadas.length, 1, 'o crawler fatia em janelas: repetir nao resolveria');
+});

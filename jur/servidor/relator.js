@@ -63,7 +63,7 @@ const CAPACIDADE = {
   tjms: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela.'),
   tjac: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela. ATENCAO: em Turma Recursal o relator vem generico ("Juiz 1 Turma Recursal Unificada") — buscar por nome de pessoa nao acha julgado de Turma Recursal.'),
   tjam: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela.'),
-  tjal: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela. ATENCAO: em Turma Recursal o relator vem generico ("Juiz 1 Turma Recursal Unificada") — buscar por nome de pessoa nao acha julgado de Turma Recursal.'),
+  tjal: sim('trecho', null, 'Casa por trecho no cadastro de relatores do popup, nao no texto livre de nmAgente (o cjsg ignora texto livre; o crawler resolve o trecho na grid desde a 1.5.5). Acento NAO conta. Trecho que nao casa com entidade nenhuma e erro, nao busca sem filtro. ATENCAO: em Turma Recursal o cadastro e generico ("Juiz 1 Turma Recursal Unificada") — buscar por nome de pessoa nao acha julgado de Turma Recursal.'),
   tcepe: sim('trecho', ['--listar-filtros'], 'Casamento por substring.'),
   trf4: sim('trecho', ['--listar-combos'], 'Casa por substring, sem acento e sem caixa, no combo "Relator / Relatora" do portal ("penteado" acha LUIZ FERNANDO WOWK PENTEADO). Aceita varios nomes separados por virgula. Nome que nao casa com nenhuma opcao da ERRO, nao zero. O combo repete alguns nomes com e sem acento — o trecho casa os dois.'),
 

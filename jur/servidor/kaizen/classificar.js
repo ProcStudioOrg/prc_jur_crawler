@@ -9,6 +9,11 @@ const { FALHA_DO_FORNECEDOR } = require('../navegadores/remotos');
 // Desde a 1.5.4 o TJRO entra aqui também: o backend do JURIS responde a busca em 1-3 s, logo um
 // prazo estourado nas DUAS tentativas é não-resposta do servidor dele, e a mensagem diz
 // "TJRO fora do ar: /search/varios_parametros/ não respondeu em 90000ms em 2 tentativas".
+// Desde a 1.5.5, o TJAL pelo mesmo motivo (o cjsg responde em 1-4 s) e por um segundo modo: a tela
+// de consulta devolvida no lugar do resultado, com critério e intervalo válidos, que antes virava
+// `vazio_suspeito` — "filtro quebrado" — em vez de "o portal não respondeu". ⚠️ O erro cru do
+// AbortController do Node é "This operation was aborted", sem a palavra "timeout": ele caía em
+// `desconhecido`, a ÚNICA classe que a sentinela não retenta. Por isso o Navigator o renomeia.
 const PORTAL_FORA = /\bfora do ar\b/i;
 
 const REMOTO_INDISPONIVEL = /Nenhum navegador remoto disponível|Não foi possível conectar ao navegador remoto|Navegador remoto não configurado/i;

@@ -60,7 +60,7 @@ comemorar um 200.**
 | `--escopo` | `ementa` (default) \| `inteiroTeor` | 103.280 × 144.628 |
 | `-di/-df` | data de **julgamento** | ✅ confiável aqui (≠ TJAM) |
 | `-dpi/-dpf` | data de **publicação** | ✅ também confiável |
-| `-r/--relator` | nome ou trecho | campo `nmAgente` — ⚠️ ressalva 1 |
+| `-r/--relator` | nome ou trecho | entidade do cadastro — ⚠️ ressalvas 1 e 11 |
 | `-ord` | `publicacao` (default) \| `relevancia` | |
 | `--sem-sinonimos` | | ⚠️ medido: **não muda a contagem** |
 | `--verificar N` | audita N resultados por reconsulta | |
@@ -100,7 +100,10 @@ volta nos dados é **`Turma Recursal Unificada`**. Não procure "Colégio" nos d
 
 ⚠️ **No Colégio Recursal o relator vem genérico**: `Juiz 1 Turma Recursal
 Unificada`, não um nome de pessoa. Filtrar com `-r "<nome>"` não encontra julgado
-de Turma Recursal — o campo não traz pessoa lá.
+de Turma Recursal — o campo não traz pessoa lá. 📌 Mas o cadastro **tem** essas
+entidades (7 linhas para o trecho "Turma Recursal": `Juiz 1 Turma Recursal
+Unificada` [11461], `Juiz 2…` [11462], suplentes), então `--origem turmas -r
+"Juiz 1 Turma Recursal"` filtra — pelo rótulo, nunca por pessoa.
 
 ### 2. 🔴 O inteiro teor está atrás de reCAPTCHA — só o download
 
@@ -236,6 +239,79 @@ TJAC abre por `Relator (a)`, TJAM abre pela classe processual, TJAL abre por
 quatro põem por último — e caminha para trás contando profundidade de parênteses
 (porque `Relator (a)` é um parêntese aninhado e "pegar o último parêntese"
 quebra).
+
+### 11. 🔴 `-r` FILTRA PELA ENTIDADE DO CADASTRO — texto livre é ignorado
+
+Até a **1.5.4** o `-r` do TJAL era um **no-op silencioso**: o crawler mandava o
+nome em `nmAgente` (texto livre) e o cjsg devolvia o acervo inteiro *como se
+estivesse filtrado*. Medido em 01/12/2026, `dano moral`, ago/2026, acórdãos:
+
+```
+sem relator                           1.416
+nmAgente = nome certo                 1.416
+nmAgente = nome SEM acento            1.416
+nmAgente = "Zzzz Nao Existe Xyz"      1.416   <- nome inventado filtra igual
+entidade codigoCr=11460 (popup)         190   <- 20/20 cards da relatora pedida
+```
+
+Quem filtra é a **entidade escolhida no popup "Relatores"**:
+`agenteSelectedEntitiesList` + `contadoragente`/`contadorMaioragente` +
+`codigoCr`/`codigoTr` + `dados.agentes[i].*`. Desde a **1.5.5** o crawler
+resolve o trecho na grid do popup antes de buscar (`resolverRelatores`), e
+avisa quais entidades entraram:
+
+```
+Relator "Pirauá" → 2 entidade(s) do cadastro: Juíza Conv. Maria Lúcia de Fátima
+ Barbosa Pirauá [11460]; Maria Lúcia Fátima Barbosa Pirauá [2048]
+```
+
+Três coisas medidas, e **duas não se herdam do TJMS**:
+
+- ✅ **Acento NÃO conta na grid** daqui (`Piraua` acha o mesmo que `Pirauá`).
+  No TJMS conta. Não repita a mensagem de erro de lá.
+- ⚠️ **Um magistrado tem mais de uma entidade** (11460 e 2048 para a mesma
+  pessoa). Só uma costuma ter acórdãos, por isso o crawler manda **todas** — o
+  cjsg aceita seleção múltipla e une. `-r "a, b"` soma os dois cadastros.
+- ⚠️ **Trecho que não casa com entidade nenhuma é ERRO**, não busca sem filtro.
+  Era exatamente assim que o `-r` mentia.
+
+📌 **O autocomplete é obrigatório antes da grid**: sem o `AjaxServlet.ajax` na
+mesma JSESSIONID, `searchAgente.jsp` responde HTTP 200 com **zero linhas** e o
+relator "não existiria".
+
+⚠️ **TJAC e TJAM mandam o mesmo texto livre** e provavelmente têm o mesmo
+no-op. **Não medido** — não escreva que o `-r` deles funciona nem que não.
+
+### 12. ⚠️ Prazo estourado e tela de consulta de volta = "TJAL fora do ar"
+
+O cjsg responde a busca em **1,3 s a 4,0 s** (medido em 01/12/2026, 12 buscas
+seguidas, nos dois nós do balanceador `.cjsg1`/`.cjsg2`, totais idênticos). Logo
+um prazo de 90 s estourado **não é "busca lenta"**: é não-resposta do servidor
+dele. Desde a 1.5.5 o Navigator repete **uma vez** (5 s) e, se estourar nas
+duas, lança `TJAL fora do ar: … não respondeu em 90000ms em 2 tentativas`, que o
+Kaizen classifica como `portal_fora`. Antes disso o erro cru do Node
+(`This operation was aborted`) caía em `desconhecido` — a única classe que a
+sentinela **não** retenta.
+
+O mesmo vale para a **tela de consulta devolvida no lugar do resultado** com
+critério de busca e intervalo dentro de 1 ano: repete uma vez e, persistindo,
+vira `TJAL fora do ar`. Isso tirou um buraco de zero silencioso que valia
+inclusive para o `-n`: o Checker é a única verificação de julgado do TJAL
+(§8), e um "não encontrado" falso ali é pior que um erro.
+
+**Separação medida — zero genuíno NÃO cai nessa regra:**
+
+```
+processo inexistente / nº mal formado / termo sem resultado
+    -> totais={"A":0}, tela de RESULTADO (69 KB)   = zero honesto
+busca SEM critério nenhum
+    -> totais={}, tela de CONSULTA                 = recusa legítima ("não existe listar tudo")
+intervalo > 1 ano
+    -> totais={}, tela de CONSULTA + o aviso       = recusa conhecida (o crawler fatia, §3)
+```
+
+🔴 Se `TJAL fora do ar: o cjsg devolveu a tela de consulta…` **persistir**, não
+é instabilidade: confira se o formulário ganhou campo obrigatório novo.
 
 ## Paginação e totais
 
