@@ -11,6 +11,62 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.5 — 01/12/2026
+
+A sentinela pegou o TJAL fora do ar por cinco minutos — e, ao reproduzir, apareceu um `-r`
+que nunca filtrou nada. Dois consertos no mesmo tribunal: um de honestidade de erro, outro
+de resposta errada com cara de certa. Sem mudança de contrato da API.
+
+- **TJAL — queda do portal vira `TJAL fora do ar` em vez de `vazio_suspeito` e de
+  `desconhecido`.** A sentinela de 01/12/2026 derrubou **três dos quatro casos do TJAL na
+  mesma janela de cinco minutos** (07:04–07:09 UTC): dois `vazio_suspeito` e um erro cru
+  `This operation was aborted`. Horas depois nada reproduz — medido, **12 buscas seguidas
+  respondem em 1,3 s a 4,0 s**, nos dois nós do balanceador (`.cjsg1` e `.cjsg2`), com
+  `totais` e bytes idênticos nas 12. Era o portal, e voltou sozinho. O que era nosso é que o
+  TJAL era o único lugar onde uma queda do tribunal chegava ao painel disfarçada de bug
+  nosso: o abort do `AbortController` do Node não traz tribunal, nem rota, nem a palavra
+  "timeout", e caía na classe `desconhecido` — **a única que a sentinela não retenta**.
+  Agora `_fetch` envelopa `_fetchUmaVez`, repete **uma vez** (5 s) e responde
+  `TJAL fora do ar: … não respondeu em 90000ms em 2 tentativas` (classe `portal_fora`, como
+  CARF e TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3 e TJRO na 1.5.4).
+  🔴 **Repete só o prazo:** HTTP de erro sobe na primeira vez, que é contrato e não prazo.
+  O mesmo tratamento vale para a **tela de consulta devolvida no lugar do resultado** quando
+  há critério e o intervalo cabe em 1 ano — era `success: true` com zero julgado, e no `-n`
+  isso é pior que ruído, porque o Checker é a **única** verificação de julgado do TJAL (o
+  tribunal não tem permalink). ✅ **Zero genuíno continua zero:** medido, processo
+  inexistente, número mal formado e termo sem resultado devolvem `totais={"A":0}` com a tela
+  de resultado; só a busca **sem critério nenhum** devolve a tela de consulta, e o intervalo
+  acima de 1 ano continua a recusa conhecida que o crawler já fatia sozinho.
+- **TJAL — `-r/--relator` passa a filtrar de verdade (entidade do cadastro, não texto
+  livre).** Achado ao reproduzir o caso `magistrado`: o recorte da sentinela devolvia
+  **24.669** julgados para uma única relatora. Medido com `dano moral` em ago/2026, acórdãos:
+  sem relator **1.416**; com o nome certo **1.416**; com o nome **sem acento** 1.416; com
+  `"Zzzz Nao Existe Xyz"` **1.416**. O cjsg **ignora texto livre em `nmAgente`** — só a
+  entidade escolhida no popup "Relatores" filtra, e com ela o mesmo recorte cai para **190**,
+  com 20/20 cards da relatora pedida. É a mesma armadilha que o TJMS mediu em 24/10/2026. A
+  sentinela não pegava porque a página 1 vinha com **15 de 20** daquela relatora e a
+  conferência passava por sorte. `TJALNavigator.resolverRelatores()` resolve o trecho na grid
+  do popup (`searchAgente.jsp`, precedido do autocomplete obrigatório) e o crawler trata
+  **trecho sem entidade como ERRO**, não como busca sem filtro — buscar sem entidade
+  devolveria o acervo inteiro como se estivesse filtrado. ✅ Acento **não** conta na grid do
+  TJAL (no TJMS conta); ⚠️ um magistrado tem mais de uma entidade (11460 e 2048 são a mesma
+  pessoa) e o crawler manda todas, porque só uma costuma ter acórdãos.
+  Prints novos: `01.03-relator-popup-entidades.png` e `01.04-form-relator-selecionado.png`.
+
+### Medido e não consertado
+
+- **TCE-BA continua fora — sexto dia, e o modo voltou ao HTTP 500 com lentidão junto.**
+  Medido em 01/12/2026: o host está no ar e a API viva (`obterDecisoes` sem filtro devolve
+  HTTP 400 `NegocioException` em **0,46 s**), mas `obterDecisoes` com `termo=licitacao` e
+  `qtRegistros=5` devolve **HTTP 500 `AmbienteException` depois de 78 s**. O crawler, com
+  três tentativas, levou **4m43s** e terminou em `TCE-BA fora do ar`. Em 30/11 ele pendurava
+  sem responder; agora responde 500, devagar. Problema do servidor do tribunal, nada a
+  consertar no crawler — a mensagem e a classe `portal_fora` continuam corretas.
+- **TJAC e TJAM mandam o mesmo texto livre em `nmAgente`** que o TJAL mandava, e
+  provavelmente têm o mesmo no-op silencioso no `-r`. **Não medido** nesta rodada (estão fora
+  da lista de falhas): não se deve afirmar nem que funcionam nem que não. Vale uma rodada
+  própria.
+
 ## 1.5.4 — 30/11/2026
 
 Uma falha da sentinela, e ela não era do crawler: o backend do TJRO teve um episódio de
