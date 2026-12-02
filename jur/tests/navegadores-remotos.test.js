@@ -124,6 +124,26 @@ test('TRF3 e Falcão vão pelo remoto mesmo com preferência local', () => {
   con.close();
 });
 
+test('Falcão liga o proxy só na Steel e mantém a Kernel na ordem', async () => {
+  assert.deepEqual(remotos.opcoesPara('trt9'), { proxy: true });
+  assert.ok(remotos.exigeRemoto('trt9'));
+  assert.ok(!remotos.assistidoSempre('trt9'));
+  const { chamadas, fetchFn } = fornecedoresFalsos();
+  const recebidas = [];
+  await remotos.comNavegadorRemoto(async (cdp, info) => { recebidas.push(info); return { ok: true }; },
+    { ...remotos.opcoesPara('trt9'), ordem: 'steel', fetchFn });
+  const sessao = chamadas.find((c) => c.url === 'https://api.steel.dev/v1/sessions').body;
+  assert.equal(sessao.useProxy, true);
+  assert.equal(sessao.solveCaptcha, false);
+  assert.deepEqual(recebidas[0], { captcha: false });
+
+  // Fora do Falcão a Steel continua sem proxy.
+  const outro = fornecedoresFalsos();
+  await remotos.comNavegadorRemoto(async () => ({ ok: true }),
+    { ...remotos.opcoesPara('trf3'), ordem: 'steel', fetchFn: outro.fetchFn });
+  assert.equal(outro.chamadas.find((c) => c.url === 'https://api.steel.dev/v1/sessions').body.useProxy, false);
+});
+
 test('STJ vai só pela Steel, com resolvedor, e abre sempre assistido', async () => {
   assert.deepEqual(remotos.opcoesPara('stj'), { ordem: 'steel', captcha: true });
   assert.deepEqual(remotos.opcoesPara('trf3'), {});

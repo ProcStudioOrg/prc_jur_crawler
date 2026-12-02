@@ -11,6 +11,19 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.6 — 02/12/2026
+
+O Falcão (TST, 24 TRTs e CSJT) voltou a buscar em produção. Sem mudança de contrato da API.
+
+- **Falcão — Steel com proxy.** A Kernel parou de abrir sessão (HTTP 401, plano esgotado) e a
+  Steel, que era a reserva, passou a levar **403 do CloudFront em 3 de 3 sessões** (todas
+  saindo pela faixa 128.14.93.x). Medido em 02/12/2026 de dentro do container do h2: a mesma
+  Steel com `useProxy` responde **200**. Os comandos do Falcão ganham um perfil em
+  `servidor/navegadores/remotos.js` que liga o proxy só na Steel; os demais tribunais seguem
+  sem proxy (o TRF3 continua 200 pela Steel direta). O proxy é cobrado por tráfego.
+- **Kernel em pausa, não removida.** Produção passa a `JUR_NAVEGADOR_REMOTO=steel`; código,
+  chave e ordem padrão `kernel,steel` ficam como estão para a reativação.
+
 ## 1.5.5 — 01/12/2026
 
 A sentinela pegou o TJAL fora do ar por cinco minutos — e, ao reproduzir, apareceu um `-r`
