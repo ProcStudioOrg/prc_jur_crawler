@@ -38,12 +38,12 @@ const FORNECEDORES = {
   steel: {
     nome: 'Steel',
     chave: () => process.env.STEEL_API_KEY,
-    async abrir(chave, pedir, { captcha = false } = {}) {
+    async abrir(chave, pedir, { captcha = false, proxy = false } = {}) {
       const headers = { 'steel-api-key': chave };
-      // Plano Launch encerra a sessão em 15 min; sem proxy pago. O resolvedor de captcha
-      // só liga para o perfil que o pede (STJ, ver PERFIS).
+      // Plano Launch encerra a sessão em 15 min. Proxy (cobrado por tráfego) e resolvedor
+      // de captcha só ligam para o perfil que os pede (Falcão e STJ, ver PERFIS).
       const s = await pedir('https://api.steel.dev/v1/sessions', {
-        method: 'POST', headers, body: { useProxy: false, solveCaptcha: captcha, sessionTimeout: 900000 },
+        method: 'POST', headers, body: { useProxy: proxy, solveCaptcha: captcha, sessionTimeout: 900000 },
       });
       if (!s?.id || !/^[\w-]+$/.test(s.id)) throw new Error('resposta inválida');
       const cdp = `wss://connect.steel.dev?apiKey=${encodeURIComponent(chave)}&sessionId=${s.id}`;
@@ -81,7 +81,7 @@ function criarPedido(fetchFn) {
  * não conecta nela ou quando o tribunal recusa o IP de saída. Erro do crawler em si
  * (seletor, zero resultados) não troca de fornecedor: o resultado volta como veio.
  */
-async function comNavegadorRemoto(executar, { ordem, captcha = false, fetchFn = fetch, sinal, aoFornecedor = () => {} } = {}) {
+async function comNavegadorRemoto(executar, { ordem, captcha = false, proxy = false, fetchFn = fetch, sinal, aoFornecedor = () => {} } = {}) {
   const lista = configurados(ordem);
   if (!lista.length) throw new Error('Navegador remoto não configurado. Selecione o navegador local.');
   const pedir = criarPedido(fetchFn);
@@ -90,7 +90,7 @@ async function comNavegadorRemoto(executar, { ordem, captcha = false, fetchFn = 
     sinal?.throwIfAborted();
     const f = FORNECEDORES[id];
     let sessao;
-    try { sessao = await f.abrir(f.chave(), pedir, { captcha }); }
+    try { sessao = await f.abrir(f.chave(), pedir, { captcha, proxy }); }
     catch (e) { falhas.push(`${f.nome}: ${e.message}`); continue; }
     try { aoFornecedor({ fornecedor: id, nome: f.nome, reserva: i > 0, falhas: [...falhas] }); } catch { /* aviso não derruba a busca */ }
     let r;
@@ -127,7 +127,14 @@ const EGRESSO_BLOQUEADO = new Set(['trf3', ...Object.values(require('../../src/F
 // em ~60-80s). Se ele falhar, o usuário resolve na tela; por isso o STJ sempre abre com
 // acompanhamento e intervenção manual. Kernel fica de fora: o solver dela exige stealth,
 // que sai por proxy residencial.
-const PERFIS = { stj: { ordem: 'steel', captcha: true } };
+// Falcão (TST, TRTs, CSJT): o CloudFront recusa a faixa de IP da Steel sem proxy (403 em
+// 3 de 3 sessões, 128.14.93.x, medido em 02/12/2026) e aceita a Steel com proxy (200).
+// Só a Steel usa a opção; a Kernel segue na ordem padrão e sem stealth.
+const PERFIS = {
+  stj: { ordem: 'steel', captcha: true },
+  ...Object.fromEntries(Object.values(require('../../src/FalcaoTribunais').TRIBUNAIS)
+    .map((t) => [t.comando, { proxy: true }])),
+};
 const perfil = (comando) => {
   const p = PERFIS[comando];
   return p && configurados(p.ordem).length ? p : null;
@@ -136,7 +143,7 @@ const exigeRemoto = (comando) => EGRESSO_BLOQUEADO.has(comando) || Boolean(perfi
 /** Opções de `comNavegadorRemoto` para o comando: perfil próprio ou a ordem padrão. */
 const opcoesPara = (comando) => {
   const p = perfil(comando);
-  return p ? { ordem: p.ordem, captcha: p.captcha } : {};
+  return p ? Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) : {};
 };
 /** O tribunal abre sempre assistido: acompanhamento e intervenção manual de reserva. */
 const assistidoSempre = (comando) => Boolean(perfil(comando)?.captcha);
