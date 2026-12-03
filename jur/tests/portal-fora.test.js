@@ -485,3 +485,99 @@ test('TJAL: intervalo acima de 1 ano continua recusa com aviso, nao "fora do ar"
   assert.equal(r.avisoIntervalo, true);
   assert.equal(f.chamadas.length, 1, 'o crawler fatia em janelas: repetir nao resolveria');
 });
+
+// TJPA: a sentinela de 03/12/2026 derrubou os tres casos do tribunal na mesma janela de 30 s
+// (falha 260 do FFD) com `HTTP 400 for .../buscar: {"message":"Falha ao buscar decisões. Erro:
+// ... Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found."}`. O indice do
+// Elasticsearch ficou com o placeholder do Spring sem resolver no deploy DELES: nenhuma busca
+// existe, com qualquer filtro, e a propria tela do portal (Chromium, "dano moral" + Pesquisar)
+// recebe o mesmo 400 e fica vazia sem avisar o usuario. Como 400 nao casa com nenhuma regra do
+// classificador, a falha entrava como `desconhecido` — a UNICA classe que a sentinela nao retenta.
+const TJPANavigator = require('../src/TJPANavigator');
+
+const INDICE_SUMIDO = 'Falha ao buscar decisões. Erro: Falha ao buscar decisões: '
+  + 'Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found.';
+
+/** Sequencia de respostas do `_requestUmaVez` (a camada que so entrega `{status, text, json}`). */
+const respostasTJPA = (...lista) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (method, url, body) => {
+      chamadas.push({ url, body });
+      const r = lista[Math.min(chamadas.length - 1, lista.length - 1)];
+      if (r instanceof Error) throw r;
+      return { status: r.status, text: JSON.stringify(r.corpo), json: r.corpo };
+    },
+  };
+};
+
+const respostaOk = { status: 200, corpo: { message: 'Sucesso', data: { content: [{ id: 1 }], totalElements: 1 } } };
+const respostaIndiceSumido = { status: 400, corpo: { message: INDICE_SUMIDO, data: null } };
+
+test('TJPA: indice ausente vira "TJPA fora do ar", nao "HTTP 400 for ..."', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA(respostaIndiceSumido);
+  nav._requestUmaVez = r.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.match(e.message, /^TJPA fora do ar: \/bff\/api\/decisoes\/buscar respondeu HTTP 400 em 3 tentativas/);
+    assert.match(e.message, /a tela do portal falha igual/);
+    assert.match(e.message, /Index \$\{elasticsearch/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 3, 'o deploy deles pode voltar: repete antes de desistir');
+  assert.equal(classificar({
+    erro: `TJPA fora do ar: /bff/api/decisoes/buscar respondeu HTTP 400 em 3 tentativas `
+      + `(erro do servidor do tribunal; a tela do portal falha igual): ${INDICE_SUMIDO}`,
+    rota: null,
+  }), 'portal_fora');
+  assert.equal(classificar({
+    erro: `HTTP 400 for https://jurisprudencia.tjpa.jus.br/bff/api/decisoes/buscar: {"message":"${INDICE_SUMIDO}"}`,
+    rota: null,
+  }), 'desconhecido', 'o erro cru nao tinha classe util: e por isso que ele foi renomeado');
+});
+
+test('TJPA: HTTP 500 passageiro e repetido e a busca segue', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA({ status: 500, corpo: { message: 'erro interno', data: null } }, respostaOk);
+  nav._requestUmaVez = r.fn;
+  const data = await nav.buscar({ query: 'dano moral' });
+  assert.equal(data.totalElements, 1);
+  assert.equal(r.chamadas.length, 2, 'repetiu o 500 uma vez');
+  assert.deepEqual(r.chamadas[0].body, r.chamadas[1].body, 'repete o MESMO pedido');
+});
+
+test('TJPA: 400 de contrato sobe cru, sem retry e sem "fora do ar"', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA({ status: 400, corpo: { message: 'sortBy inválido: recentes', data: null } });
+  nav._requestUmaVez = r.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.match(e.message, /^HTTP 400 for /);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 1, 'pedido nosso errado e contrato: repetir nao muda a resposta');
+});
+
+test('TJPA: portal fora do ar nao vira "nao encontrado" na consulta por documento', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA(respostaIndiceSumido);
+  nav._requestUmaVez = r.fn;
+  // o laco das duas formas do id (83002 e 999983002) engole a recusa de UMA delas;
+  // base fora do ar tem de subir, senao o Checker afirma ausencia de julgado que nao mediu
+  await assert.rejects(nav.buscarPorDocumento(83002), (e) => {
+    assert.match(e.message, /^TJPA fora do ar: \/bff\/api\/decisoes\/buscar-por-numero-documento/);
+    return true;
+  });
+});
+
+test('TJPA: envelope com data:null e mensagem de negocio segue sendo erro de API, nao "fora do ar"', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA({ status: 200, corpo: { message: 'Nenhum critério informado', data: null } });
+  nav._requestUmaVez = r.fn;
+  await assert.rejects(nav.buscar({ query: '' }), (e) => {
+    assert.match(e.message, /^API error: Nenhum critério informado/);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+});
