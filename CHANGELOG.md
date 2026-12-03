@@ -11,6 +11,38 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.7 — 03/12/2026
+
+O índice de busca do TJPA sumiu do lado deles, e a falha chegava ao painel com cara de bug
+nosso. Sem mudança de contrato da API.
+
+- **TJPA — queda do servidor do tribunal vira `TJPA fora do ar` em vez de `desconhecido`.**
+  A sentinela de 03/12/2026 derrubou os **três** casos do TJPA na mesma janela de 30 segundos
+  (falha 260 do FFD): as duas buscas e a consulta por número, todas com `HTTP 400` e
+  `Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found` — o nome do
+  índice do Elasticsearch ficou com o **placeholder do Spring sem resolver no deploy deles**,
+  então nenhuma busca existe enquanto durar. Provado fora do crawler: `curl` com o payload
+  mínimo e com os headers da própria tela recebe o mesmo 400; a **própria tela do portal**, em
+  Chromium, recebe o mesmo 400 e fica vazia **sem avisar o usuário**; `GET /filtros` responde
+  200 com 97 kB na mesma hora; e o layout está idêntico aos prints de `human-codegen/TJPA/`
+  (por isso eles não foram refeitos). Como 400 não casa com nenhuma regra do classificador, a
+  queda entrava como `desconhecido`, a única classe que a sentinela **não** retenta. Agora o
+  Navigator chama a coisa pelo nome e o Kaizen classifica como `portal_fora`, como CARF e
+  TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3, TJRO na 1.5.4 e TJAL na 1.5.5.
+- **A linha fina: 4xx continua sendo contrato.** 5xx é sempre do lado deles, mas um 400 só
+  vira "fora do ar" com evidência de **infraestrutura** na mensagem do envelope (índice
+  ausente, placeholder não resolvido, nó do Elasticsearch fora). Um 400 causado por filtro
+  nosso sobe cru — e agora **sem retentativa**, porque repetir o mesmo pedido não muda a
+  resposta. 5xx, prazo e rede seguem repetindo (3 tentativas, backoff 3 s/6 s).
+- **Consulta por documento deixa de transformar portal fora do ar em "não encontrado".**
+  `buscarPorDocumento` engolia toda exceção no laço que tenta as duas formas do id e devolvia
+  lista vazia; com a base fora do ar o Checker responderia `encontrado: false`. Inventar
+  ausência de julgado é o que a `jur-verificador` existe para impedir.
+- **TRT9 confirmado de volta pela 1.5.6.** Medido de dentro do container do h2, pelo caminho
+  exato da produção (Steel com proxy): busca da sentinela → 2.265 acórdãos em 9,7 s; consulta
+  por número → encontrado, graus 1 e 2, em 8,1 s. Nenhum 403 do CloudFront. Ressalva: só a
+  Steel está configurada, então o Falcão roda **sem failover** enquanto a Kernel estiver fora.
+
 ## 1.5.6 — 02/12/2026
 
 O Falcão (TST, 24 TRTs e CSJT) voltou a buscar em produção. Sem mudança de contrato da API.
