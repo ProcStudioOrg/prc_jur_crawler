@@ -135,3 +135,34 @@ Duas decisões deliberadas, que **não devem ser revertidas sem pensar**:
 O orçamento de tempo do retry é apertado de propósito (~58s + 20s do seletor) para caber nos 90s
 do `tests/smoke.js`. Com 5 tentativas de 45s a falha levava ~900s — o que é pior do que falhar,
 porque trava a suíte inteira.
+
+### 🔴 E quando o pool derruba a busca, a falha é `portal_fora` — não card de conserto (04/12/2026)
+
+O defeito acima é **deles** desde 26/07/2026, mas a mensagem de erro não dizia a expressão que
+`servidor/kaizen/classificar.js` procura (`fora do ar`). Resultado: a sentinela de 03/12/2026
+abriu **dois cards de conserto** para o mesmo pool 503 — e minutos depois a mesma busca passava.
+
+| Mensagem do `goto` | Classe ANTES | Classe AGORA |
+|---|---|---|
+| `page.goto: Timeout 18000ms exceeded` | `timeout` | `portal_fora` |
+| `page.goto: net::ERR_TIMED_OUT` | `desconhecido` ⚠️ | `portal_fora` |
+
+A segunda linha era a pior: **`ERR_TIMED_OUT` não contém a palavra "timeout"**, então caía em
+`desconhecido` — a única classe que a sentinela **não retenta** (`RETENTAR`, em
+`servidor/kaizen/sentinela.js`). A falha mais transitória que temos era justamente a que passava
+direto, sem retentativa e sem alimentar o disjuntor. É a mesma armadilha já documentada no
+classificador para o `AbortController` do TJAL.
+
+Agora `gotoComRetry()` escolhe o prefixo por `TRF4Crawler.prefixoIndisponivel()`, e com
+`portal_fora` as três coisas certas acontecem: a sentinela **retenta**, o **disjuntor** evita
+repetir o card em todos os casos do TRF4, e a falha vira **`anotar`** em vez de `consertar`.
+
+⚠️ **Não é um catch-all** — e o que ficou de fora ficou de propósito:
+
+| Mensagem | Classe | Por quê |
+|---|---|---|
+| HTTP 5xx, `Timeout …ms exceeded`, `ERR_TIMED_OUT`, `ERR_CERT_DATE_INVALID` | `portal_fora` | 5xx e não-resposta medidos: o TRF4 são responde em 0,4s, logo três estouros seguidos são não-resposta dele |
+| `ERR_CONNECTION_*`, HTTP 403 | `bloqueio_ip` | é a assinatura de IP bloqueado, e `classificar` checa `bloqueio_ip` **antes** de `portal_fora`; chamar de "fora do ar" esconderia bloqueio |
+| `ERR_NAME_NOT_RESOLVED`, modo novo | `desconhecido` | DNS que sai do ar pode ser **host aposentado** — "o site mudou", não "o site caiu". Foi assim que se descobriu a migração do TRF2 |
+
+Travado sem rede em `tests/trf4-portal-fora.test.js`, com as mensagens reais das ocorrências.

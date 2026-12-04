@@ -57,13 +57,44 @@ class TRF4Crawler extends BaseCrawler {
     const msg = (ultimoErro && ultimoErro.message.split('\n')[0]) || 'motivo desconhecido';
     const certExpirado = /ERR_CERT_DATE_INVALID/.test(msg);
     throw new Error(
-      `TRF4 indisponível após ${tentativas} tentativas: ${msg}. ` +
+      `${TRF4Crawler.prefixoIndisponivel(msg)} após ${tentativas} tentativas: ${msg}. ` +
         (certExpirado
           ? 'Um dos backends do TRF4 serve certificado EXPIRADO (28/06/2026). É defeito de ' +
             'infraestrutura do tribunal, não do crawler — e não vamos desligar a verificação ' +
             'de certificado para contornar. Tente de novo em alguns minutos.'
           : 'O pool de backends do TRF4 responde 503 de forma intermitente — tente de novo em alguns minutos.')
     );
+  }
+
+  /**
+   * 🔴 QUANDO O POOL DEFEITUOSO DELES VIRA "FORA DO AR", E NÃO BUG NOSSO — 04/12/2026.
+   *
+   * O defeito de infraestrutura acima está medido desde 26/07/2026, mas a MENSAGEM não dizia
+   * "fora do ar" — e é só essa expressão que `servidor/kaizen/classificar.js` usa para marcar
+   * `portal_fora`. Resultado: a sentinela de 03/12/2026 abriu DOIS cards de conserto para o
+   * mesmo pool 503, e minutos depois a mesma busca passava:
+   *   `page.goto: Timeout 18000ms exceeded`      -> classe `timeout`
+   *   `page.goto: net::ERR_TIMED_OUT`            -> classe `desconhecido`  <- pior caso
+   * O segundo é a armadilha que o classificador já documenta para o TJAL: `ERR_TIMED_OUT` não
+   * contém a palavra "timeout", então caía em `desconhecido`, a ÚNICA classe que a sentinela
+   * NÃO retenta (`RETENTAR` em servidor/kaizen/sentinela.js). A falha mais transitória que
+   * temos era justamente a que passava direto, sem retentativa e sem alimentar o disjuntor.
+   *
+   * Com `portal_fora` as três coisas certas acontecem: a sentinela retenta, o disjuntor evita
+   * repetir o card em todos os casos do TRF4, e a falha vira `anotar` em vez de `consertar`.
+   *
+   * ⚠️ NÃO é um catch-all. Só entram aqui os modos PROVADOS como do servidor deles — 5xx e
+   * não-resposta (o TRF4 são responde em 0,4s, logo três estouros seguidos são não-resposta).
+   * Ficam DE FORA de propósito:
+   *   - `ERR_CONNECTION_*` e 403: são a assinatura de IP bloqueado, e `classificar` checa
+   *     `bloqueio_ip` ANTES de `portal_fora` — chamar isso de "fora do ar" esconderia bloqueio.
+   *   - `ERR_NAME_NOT_RESOLVED` e qualquer modo novo: DNS que sai do ar pode ser host
+   *     APOSENTADO, ou seja "o site mudou". Continua `desconhecido`, alto e visível, para
+   *     alguém olhar — foi assim que se descobriu a migração da jurisprudência do TRF2.
+   */
+  static prefixoIndisponivel(msg) {
+    const servidorDeles = /HTTP 5\d\d|\bTimeout \d+ms exceeded|net::ERR_TIMED_OUT|ERR_CERT_DATE_INVALID/i;
+    return servidorDeles.test(msg) ? 'TRF4 fora do ar' : 'TRF4 indisponível';
   }
 
   /**

@@ -14,6 +14,13 @@ const { FALHA_DO_FORNECEDOR } = require('../navegadores/remotos');
 // `vazio_suspeito` — "filtro quebrado" — em vez de "o portal não respondeu". ⚠️ O erro cru do
 // AbortController do Node é "This operation was aborted", sem a palavra "timeout": ele caía em
 // `desconhecido`, a ÚNICA classe que a sentinela não retenta. Por isso o Navigator o renomeia.
+// Desde a 1.5.8 o TRF4 entra aqui pela MESMA armadilha, e é o caso mais caro dela: o pool de
+// backends dele (defeito do tribunal, medido em 26/07/2026) devolve `net::ERR_TIMED_OUT`, que
+// NÃO contém a palavra "timeout" — a falha mais transitória do repo era a que passava direto,
+// sem retentativa. `TRF4Crawler.prefixoIndisponivel()` só escreve "fora do ar" nos modos
+// provados como do servidor dele (5xx e não-resposta); `ERR_CONNECTION_*`/403 continuam
+// `bloqueio_ip` e `ERR_NAME_NOT_RESOLVED` continua `desconhecido`, porque DNS que sai do ar
+// pode ser host aposentado — "o site mudou", não "o site caiu".
 const PORTAL_FORA = /\bfora do ar\b/i;
 
 const REMOTO_INDISPONIVEL = /Nenhum navegador remoto disponível|Não foi possível conectar ao navegador remoto|Navegador remoto não configurado/i;
