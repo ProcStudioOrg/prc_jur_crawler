@@ -11,6 +11,52 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.8 — 04/12/2026
+
+Duas falhas de infraestrutura **dos tribunais** que chegavam ao painel com cara de bug nosso:
+o TCDF renovou o certificado e trocou a linha de chave, e o pool defeituoso do TRF4 abria card
+de conserto para uma queda de um minuto. Sem mudança de contrato da API.
+
+- **TCDF — a cadeia TLS pinada passa a cobrir as duas linhas do Let's Encrypt, RSA e ECDSA.**
+  Terceira volta da mesma falha (falha 232 do FFD, `unable to verify the first certificate`,
+  8 ocorrências), e de novo numa renovação deles: em **03/12/2026 19:54 GMT** o tribunal
+  renovou (validade 03/03/2027) e a folha **deixou de ser RSA 2048 para ser ECDSA
+  prime256v1, emitida pela `YE2`**. Como o portal manda só a folha e a `ISRG Root YE` não está
+  no trust store do Node 22, a cadeia pinada — só a linha `YR*` — parou de fechar, e caíram
+  **todas** as rotas: busca com termo, com relator + intervalo, por data de publicação e
+  consulta por número SEI-GDF. Era exatamente a ressalva que estava escrita no código como
+  hipótese desde 29/11. Agora as **duas linhas ficam pinadas ao mesmo tempo**: `ye{1,2,3}` +
+  `Root YE` cross-assinada pela `ISRG Root X2`, ao lado de `yr{1,2,3}` + `Root YR`/`X1`.
+  Pinar só o emissor do dia quebrou em 29/11; pinar só a **linha** do dia quebrou agora — e a
+  volta (ECDSA → RSA) é igualmente provável. Os PEMs são **públicos**, baixados do AIA do
+  próprio certificado (`ye4+`/`yr4+` não têm DNS, conferido no dia).
+- **E segue sem afrouxar verificação.** Nada de `NODE_TLS_REJECT_UNAUTHORIZED` nem de trust
+  store global: a confiança extra é só do cliente HTTPS do `TCDFNavigator`, como no
+  TJRJ/TCEMG/TCEBA. Numa ferramenta cuja função é confirmar autenticidade de julgado, desligar
+  validação de certificado é o conserto que não se faz. `tests/tcdf-cadeia-tls.test.js` trava
+  as duas linhas **sem rede**, verificando a assinatura **por chave pública** (não só o texto
+  do campo `issuer`) e a validade dos PEMs.
+- **TRF4 — o pool 503 do tribunal vira `TRF4 fora do ar` em vez de card de conserto.** O
+  defeito está medido e documentado desde 26/07/2026 (um único IP, backends diferentes a cada
+  conexão: são em 0,4 s, degradado em HTTP 503 pendurando 76 s, um com certificado expirado) e
+  o crawler já dizia de quem era — mas sem a expressão que o classificador procura. A
+  sentinela de 03/12/2026 abriu **dois** cards (falhas 264 e 265) para o mesmo 503
+  intermitente; a mesma busca passa verde hoje, com 87.816 resultados.
+- **A pior das duas era a que passava direto:** `net::ERR_TIMED_OUT` **não contém a palavra
+  "timeout"**, então caía em `desconhecido` — a única classe que a sentinela **não retenta**. A
+  falha mais transitória do repo era justamente a sem retentativa e sem disjuntor. É a mesma
+  armadilha já documentada no classificador para o `AbortController` do TJAL.
+- **E não é catch-all.** Só viram "fora do ar" os modos **provados** como do servidor deles —
+  5xx e não-resposta. `ERR_CONNECTION_*` e 403 continuam `bloqueio_ip` (chamar de queda
+  esconderia bloqueio, e o classificador checa `bloqueio_ip` antes), e `ERR_NAME_NOT_RESOLVED`
+  continua `desconhecido`, porque DNS que sai do ar pode ser **host aposentado** — "o site
+  mudou", não "o site caiu": foi assim que se descobriu a migração do TRF2. Um 404 ou seletor
+  sumido segue no caminho de sempre. `tests/trf4-portal-fora.test.js` trava as mensagens reais
+  das duas ocorrências, as exclusões deliberadas, `portal_fora ∈ RETENTAR` (sem isso o conserto
+  viraria regressão) e a ausência de `ignoreHTTPSErrors`.
+- Cobertura **não** mexida nos dois: TCDF e TRF4 estão operacionais. O que era instável no TRF4
+  continua instável — só com o rótulo certo.
+
 ## 1.5.7 — 03/12/2026
 
 O índice de busca do TJPA sumiu do lado deles, e a falha chegava ao painel com cara de bug
