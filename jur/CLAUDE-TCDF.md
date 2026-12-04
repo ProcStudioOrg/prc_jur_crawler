@@ -98,6 +98,10 @@ e o `TCDFNavigator` passa `ca: [...tls.rootCertificates, ...]` **só neste clien
 cadeia completa, os PEMs ficam inofensivos; se trocar de CA, o erro volta com outro emissor
 e o diagnóstico é o mesmo `openssl s_client` acima.
 
+> Esta é a cadeia como foi embutida em 21/10/2026. Ela **cresceu** duas vezes desde então
+> (29/11 e 04/12/2026): a lista completa e atual dos PEMs está na tabela de duas linhas
+> mais abaixo — não trate este parágrafo como o conjunto final.
+
 ### 🔴 E a intermediária RODA: pinar uma só adia a quebra em vez de resolvê-la
 
 O mesmo erro voltou na sentinela de **29/11/2026**, e não porque algo tenha regredido: o
@@ -116,10 +120,41 @@ Por isso agora ficam embutidas **as três intermediárias publicadas da linha Ro
 filhas da mesma `ISRG Root YR`, que o PEM cross-assinado já fecha na `ISRG Root X1`.
 Qualquer rotação **entre elas** passa a ser transparente.
 
-⚠️ **O que isso não cobre:** se o TCDF trocar para certificado **ECDSA**, o emissor vira a
-linha `YE*`, cuja raiz `ISRG Root YE` é cross-assinada pela `ISRG Root X2` (também
-presente no Node 22) — outro par de PEMs, **não embutido** porque a folha de hoje é RSA
-2048. O diagnóstico é o mesmo `openssl s_client`: leia a linha `i:` do certificado 0.
+### 🔴 E a LINHA DE CHAVE também roda: a ressalva do ECDSA virou falha em 04/12/2026
+
+A ressalva que estava escrita aqui — "se o TCDF trocar para ECDSA, o emissor vira a linha
+`YE*`" — aconteceu. A sentinela de **04/12/2026** caiu com o mesmo
+`unable to verify the first certificate` porque o tribunal **renovou em 03/12/2026 19:54
+GMT** (validade até 03/03/2027) e a folha deixou de ser RSA 2048: agora é **ECDSA
+prime256v1, emitida pela `YE2`**.
+
+```
+openssl s_client -connect api-busca-publica.tc.df.gov.br:443
+  0 s:CN=*.tc.df.gov.br          (NotBefore 03/12/2026, NotAfter 03/03/2027)
+    i:C=US, O=Let's Encrypt, CN=YE2        ← era YR2 em 28/11/2026 (linha RSA)
+    a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA384
+```
+
+A linha `YE*` tem o mesmo desenho da `YR*`, só com outra raiz: `YE1`/`YE2`/`YE3` são filhas
+da `ISRG Root YE`, cross-assinada pela **`ISRG Root X2`** (presente no Node 22).
+
+**As duas linhas ficam pinadas ao mesmo tempo** — as três intermediárias de cada uma
+(`ye4.i.lencr.org` e `yr4.i.lencr.org` não têm DNS, conferido em 04/12/2026) mais as duas
+raízes cross-assinadas:
+
+| Linha | Chave da folha | Intermediárias | Raiz embutida | Fecha em (Node 22) |
+|---|---|---|---|---|
+| `YR*` | RSA | `lets-encrypt-yr{1,2,3}.pem` | `isrg-root-yr-cross-signed-by-x1.pem` | `ISRG Root X1` |
+| `YE*` | ECDSA | `lets-encrypt-ye{1,2,3}.pem` | `isrg-root-ye-cross-signed-by-x2.pem` | `ISRG Root X2` |
+
+Não é redundância: o tribunal já provou que rotaciona de RSA para ECDSA sem avisar, e só o
+conjunto completo torna a volta (ECDSA → RSA) transparente. `tests/tcdf-cadeia-tls.test.js`
+trava isso **sem rede** — pinar uma linha só é exatamente o bug que voltou duas vezes.
+
+⚠️ **O que isso não cobre:** uma raiz ISRG **nova**, fora das linhas `YR`/`YE`. O conserto
+então é **acrescentar** o par, não trocar o que já está lá: baixe a intermediária pelo AIA
+do certificado (`CA Issuers - URI`) e a raiz cross-assinada em `http://<linha>.i.lencr.org/`.
+O diagnóstico é sempre o mesmo `openssl s_client`: leia a linha `i:` do certificado 0.
 
 ## 🔴 O WAF F5 bloqueia pelo User-Agent `curl` e devolve 403 com página de 35 KB
 

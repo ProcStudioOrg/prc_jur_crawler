@@ -75,23 +75,45 @@ const FORA_DO_AR = 'TCDF fora do ar';
  * linha Root YR — `YR1`, `YR2` e `YR3` (yr4+ nao tem DNS, conferido no mesmo
  * dia) — e qualquer rotacao entre elas passa a ser transparente.
  *
- * ⚠️ O que isto NAO cobre: se o tribunal trocar para certificado ECDSA, o
- * emissor vira a linha `YE*`, cuja raiz `ISRG Root YE` e cross-assinada pela
- * `ISRG Root X2` (tambem presente no Node 22) — outro par de PEMs, nao medido
- * aqui porque a folha de hoje e RSA 2048. O diagnostico e o mesmo:
+ * 🔴 E A LINHA DE CHAVE TAMBEM RODA — e nao e hipotese, ACONTECEU. A ressalva
+ * que estava aqui ("se o tribunal trocar para ECDSA, o emissor vira a linha
+ * `YE*`") virou falha em 04/12/2026: o tribunal renovou em 03/12/2026 19:54
+ * GMT (validade 03/03/2027) e a folha deixou de ser RSA 2048 para ser
+ * **ECDSA prime256v1 emitida pela `YE2`**. Cadeia de hoje, medida:
+ *   0 s:CN=*.tc.df.gov.br  i:C=US, O=Let's Encrypt, CN=YE2
+ *   a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA384
+ * A linha YE fecha na raiz `ISRG Root YE`, cross-assinada pela `ISRG Root X2`
+ * (presente no Node 22) — e o mesmo desenho da linha YR, outro par de PEMs.
+ *
+ * 🔴 POR ISSO AS DUAS LINHAS FICAM PINADAS AO MESMO TEMPO, as tres
+ * intermediarias de cada uma (ye4+/yr4+ nao tem DNS, conferido em 04/12/2026)
+ * mais as duas raizes cross-assinadas. Nao e redundancia: o tribunal ja
+ * provou que rotaciona de RSA para ECDSA sem avisar, e so o conjunto completo
+ * torna a volta (ECDSA -> RSA) transparente. `tests/tcdf-cadeia-tls.test.js`
+ * trava isso sem rede — pinar uma linha so e o bug que voltou duas vezes.
+ *
+ * ⚠️ O que isto NAO cobre: uma raiz ISRG NOVA, fora das linhas YR/YE. O
+ * diagnostico e sempre o mesmo — ler a linha `i:` do certificado 0 e, se for
+ * uma CN desconhecida, baixar o par (intermediaria pelo AIA do certificado e
+ * raiz cross-assinada em http://<linha>.i.lencr.org/):
  *   echo | openssl s_client -connect api-busca-publica.tc.df.gov.br:443 \
  *     -servername api-busca-publica.tc.df.gov.br
- * e ler a linha `i:` do certificado 0.
  *
  * A confianca extra fica restrita a este cliente (como no TJRJ/TCEMG/TCEBA):
  * nada de NODE_TLS_REJECT_UNAUTHORIZED nem de trust store global.
  * curl no macOS passa porque o SecureTransport busca a cadeia pelo AIA; o Node nao.
  */
 const CA_EXTRA = [
+  // Linha RSA: Root YR, cross-assinada pela ISRG Root X1.
   'certs/lets-encrypt-yr1.pem',
   'certs/lets-encrypt-yr2.pem',
   'certs/lets-encrypt-yr3.pem',
   'certs/isrg-root-yr-cross-signed-by-x1.pem',
+  // Linha ECDSA: Root YE, cross-assinada pela ISRG Root X2. Em uso desde 03/12/2026.
+  'certs/lets-encrypt-ye1.pem',
+  'certs/lets-encrypt-ye2.pem',
+  'certs/lets-encrypt-ye3.pem',
+  'certs/isrg-root-ye-cross-signed-by-x2.pem',
 ].map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8'));
 const CA = [...tls.rootCertificates, ...CA_EXTRA];
 
