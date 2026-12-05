@@ -11,6 +11,25 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.10 — 05/12/2026
+
+O TRF4 continua operacional e ganha uma reserva: quando o acesso direto não carrega o portal,
+a busca segue por uma sessão Steel. Sem mudança de contrato da API.
+
+- **TRF4 — Steel como reserva da primeira request.** Se o `goto` do portal falha pelo IP do
+  servidor (5xx do pool, timeout, `ERR_CONNECTION_*`), o crawler fecha o Chromium local, abre
+  uma sessão Steel (sem proxy, com resolvedor de captcha) pelo helper do servidor e segue a
+  busca por ela até o fim. A sessão é liberada sempre no `close()`, mesmo com falha. Só existe
+  com `STEEL_API_KEY` e fora da rota remota; sem chave, tudo como antes (3 tentativas). Com
+  reserva são 2 diretas + 2 pela Steel, para caber nos 90 s do smoke. Seletor sumido, filtro
+  ou zero resultados **não** trocam de rota.
+- **Classe da falha preservada.** Se a reserva também falhar, o erro lançado é o da rota
+  direta com uma frase fixa, e o kaizen classifica igual (`portal_fora`, `bloqueio_ip`); o
+  texto cru da Steel vai só ao log. A Kernel segue intocada no helper (ordem padrão
+  `kernel,steel`).
+- **Pesquisa avançada** confere `jQuery.fn.collapse` antes de usá-lo: pela Steel a página
+  chega antes do bootstrap, e os fallbacks expandem.
+
 ## 1.5.9 — 05/12/2026
 
 Rodada sem conserto de busca: as duas falhas ativas eram queda **do lado do tribunal**. O TJPA
