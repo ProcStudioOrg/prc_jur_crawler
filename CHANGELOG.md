@@ -11,6 +11,45 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.9 — 05/12/2026
+
+Rodada sem conserto de busca: as duas falhas ativas eram queda **do lado do tribunal**. O TJPA
+voltou sozinho e o TCE-BA entra no nono dia fora — e o defeito que **havia** para consertar era
+o repo afirmar que o TCE-BA estava operacional. Sem mudança de contrato da API.
+
+- **TCE-BA — 9 dias fora do ar deixam de ser "caminho operacional" no catálogo.** A busca está
+  fora desde **27/11/2026** (`obterDecisoes` → HTTP 500 `AmbienteException`) e a mensagem e a
+  classe `portal_fora` já estavam certas. O problema era o **rótulo**: o catálogo marcava
+  `status: 'ok'`, então o TCE-BA **não aparecia** em `cobertura/CLAUDE-FALHAS.md` e, pela
+  invariante 3 do `CLAUDE.md` ("ausência da lista significa caminho operacional"), quem
+  consultasse a lista concluía que estava de pé — e gastava os **~16 min** de backoff para
+  descobrir o contrário. O guia ainda abria com `Status: 🟢 OK` três linhas acima do próprio
+  aviso de queda. Agora é `instavel`, com o motivo em `MOTIVO_FALHA`, o badge em vermelho e a
+  medição na ficha — o mesmo tratamento que o TJMT tem desde 19/10/2026.
+- **Dois achados novos na medição de 05/12**, feita com uma chamada por rota e sem retentativa:
+  falha em **toda** rota de busca e não só na de texto livre (só `anoDecisao` em 1,6 s, só
+  `numeroProtocolo`+ano em 5,8 s), logo **a consulta por número também está fora** e o
+  `TCEBAChecker` não verifica julgado nenhum do TCE-BA enquanto isso; e **não é sobrecarga**,
+  porque o termo estreito (`nepotismo`, 7 documentos no mapeamento) falha em 48,3 s. O controle
+  que fecha o diagnóstico: pedido **sem filtro** é recusado em **0,5 s** com `NegocioException`
+  "Pelo menos 1 filtro deve ser informado", ou seja TLS, rota e validação estão de pé e só a
+  execução da busca quebrou.
+- **O caminho de volta ficou escrito, com uma ressalva medida.** Tribunal `instavel` sai da
+  sentinela noturna **e também do smoke padrão**, porque `tests/smoke.js` filtra `status: 'ok'`
+  **antes** do alvo nomeado (`node tests/smoke.js tceba` responde "nenhum tribunal
+  corresponde"). A reprova é `node tests/smoke.js --todos tceba`, que espera falha e onde o
+  **sucesso** é o sinal de que voltou. O caso `tceba/numero` foi para `_pendentes` com o motivo
+  medido e os params originais, e o guia lista as três coisas a desfazer na volta.
+- **TJPA — voltou, sem mudança de código** (falha 267). O erro era do backend **deles**: um
+  placeholder do Spring que nunca foi resolvido vazava para a resposta
+  (`Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found`), e
+  `/bff/api/decisoes/buscar` devolvia HTTP 400 em toda busca. Conferido hoje, inclusive o caso
+  exato da sentinela: busca livre 10.000 resultados e a janela de publicação 01–31/05/2026 com
+  996, com ementa, relator e número CNJ reais.
+- **A ficha do TCE-BA na tela ganhou resumo** (`cobertura/capacidades.json`), exigido para todo
+  tribunal fora de `ok`, e `tests/falhas-documentacao.test.js` passou a travar a linha do
+  TCE-BA na lista gerada — teste **mutado** para confirmar que morde.
+
 ## 1.5.8 — 04/12/2026
 
 Duas falhas de infraestrutura **dos tribunais** que chegavam ao painel com cara de bug nosso:
