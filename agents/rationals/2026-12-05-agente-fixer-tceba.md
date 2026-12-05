@@ -79,9 +79,45 @@ nota: … })` com a medição, mais a linha em `MOTIVO_FALHA`. `npm run docs` re
 virou `🔴 instável (busca fora do ar desde 27/11/2026)` e o aviso ganhou a tabela de medições
 acima, os dois achados novos e a ressalva dos ~16 min.
 
-**Não foi desligado caso de sentinela nem afrouxada a busca.** A sentinela continua rodando
-`tceba` todas as noites e continua reportando `portal_fora` — é assim que vamos saber que
-voltou. O que mudou é só o repo contar a verdade para quem lê o catálogo.
+Sair de `ok` fez o repo **cobrar mais duas coisas**, e as duas são exigências boas que eu
+atendi em vez de enfraquecer:
+
+1. `tests/capacidades.test.js` — todo tribunal fora de `ok` precisa de `resumo` curado em
+   `cobertura/capacidades.json`, porque é o texto que aparece na ficha do tribunal na tela
+   (e não pode mencionar CLI, comando ou flag). Escrito no mesmo tom do do TJMT.
+2. `tests/kaizen-sentinela.test.js` — todo caso em `casos.json` tem de apontar para tribunal
+   `ok`. O caso `tceba/numero` foi para `_pendentes` **com o motivo medido e os params
+   originais**, exatamente como o TJMT está desde 19/10/2026. Não é desligar caso para
+   "passar": é a fila fazendo o que já faz, e com o caminho de volta escrito.
+
+## A ressalva honesta: quem vai perceber que voltou
+
+Marcar `instavel` tem um **custo de observabilidade** que precisa estar escrito, porque eu o
+medi e ele me surpreendeu: o tribunal sai da sentinela noturna **e também do smoke padrão**.
+`tests/smoke.js` filtra `status: 'ok'` **antes** do alvo nomeado, então nem pedir
+explicitamente funciona:
+
+```
+$ node tests/smoke.js tceba --dry-run
+OK  reconciliacao catalogo x CLI
+nenhum tribunal corresponde a: tceba
+```
+
+A reprova é `node tests/smoke.js --todos tceba`, que **espera falha** aqui — o **sucesso** é o
+sinal de que voltou. Isso está escrito no `CLAUDE-TCEBA.md` e no `_pendentes`, junto com as
+três coisas a desfazer quando voltar (status no `build.js` + `npm run docs`, o caso de volta
+para `casos`, o `resumo` fora do `capacidades.json`).
+
+⚠️ **Nada agenda `smoke --todos`.** O cron desta máquina roda o agente-fixer (05:30) e o
+mapeamento de magistrados (05:10); a sentinela das 04:00 roda no H2. Então TCE-BA passa a
+depender de uma rodada manual — e isso **não é novidade minha**: TJMT, TJGO, TCEPA, TJSC,
+TJPB, TJAC e TJSP já estão nesse estado, o TJMT desde 19/10/2026. É uma lacuna pré-existente
+do desenho, que eu não alarguei nem resolvi, e que levei ao Bruno no relatório: um
+`smoke --todos` semanal fecharia o laço para os oito de uma vez. Mexer em cron/infra está
+fora do escopo desta rodada.
+
+**Não foi afrouxada a busca nem apagado caso nenhum.** O que mudou é só o repo contar a
+verdade para quem lê o catálogo.
 
 ## Evidência de que morde
 

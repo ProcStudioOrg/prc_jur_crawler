@@ -34,6 +34,20 @@ Medição completa em [`human-codegen/TCEBA/01-jurisprudencia/`](human-codegen/T
 > `TCE-BA fora do ar: obterDecisoes respondeu HTTP 500 em 3 tentativas ...` (classe Kaizen
 > `portal_fora`). 4xx não é repetido nem chamado de fora do ar. ⚠️ Com o backoff, **uma busca
 > pela CLI leva ~16 min para desistir** — não a dê como travada antes disso.
+>
+> **Como saber que voltou.** O catálogo marca `instavel`, e isso tira o TCE-BA tanto da
+> sentinela noturna (o caso foi para `_pendentes` em `tests/sentinela-casos.json`, com os
+> params originais) **quanto do smoke padrão** — `tests/smoke.js` filtra `status: ok` antes do
+> alvo nomeado, então `node tests/smoke.js tceba` responde "nenhum tribunal corresponde".
+> A reprova é:
+>
+> ```
+> node tests/smoke.js --todos tceba
+> ```
+>
+> que **espera falha** aqui: o **sucesso** é o sinal de que voltou. Voltando, desfaça as três
+> coisas juntas — `status: 'ok'` no `cobertura/build.js` (+ `npm run docs`), o caso de volta
+> de `_pendentes` para `casos`, e o `resumo` fora de `cobertura/capacidades.json`.
 
 É instância de **controle externo**, não Judiciário. Para a mesma matéria já
 judicializada o caminho é `tjba` (estadual) ou `trf1` (federal).

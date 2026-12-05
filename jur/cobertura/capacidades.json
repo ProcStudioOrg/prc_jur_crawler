@@ -67,5 +67,9 @@
   "tcepa": {
     "resumo": "O portal passou a exibir captcha de imagem já no primeiro acesso à pesquisa, que não é resolvido automaticamente. A busca e o inteiro teor ficam indisponíveis até o tribunal mudar o bloqueio.",
     "funcionalidades": {}
+  },
+  "tceba": {
+    "resumo": "A busca do tribunal está fora do ar desde 27/11/2026: o servidor dele responde erro em toda consulta, inclusive na consulta por número, e a própria tela pública do portal falha igual. Não há o que ajustar deste lado; pode voltar a funcionar sem aviso.",
+    "funcionalidades": {}
   }
 }
