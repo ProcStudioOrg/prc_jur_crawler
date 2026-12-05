@@ -166,3 +166,32 @@ repetir o card em todos os casos do TRF4, e a falha vira **`anotar`** em vez de 
 | `ERR_NAME_NOT_RESOLVED`, modo novo | `desconhecido` | DNS que sai do ar pode ser **host aposentado** — "o site mudou", não "o site caiu". Foi assim que se descobriu a migração do TRF2 |
 
 Travado sem rede em `tests/trf4-portal-fora.test.js`, com as mensagens reais das ocorrências.
+
+### Reserva pela Steel quando o acesso direto não carrega (05/12/2026)
+
+O TRF4 **continua operacional** no catálogo. Quando a primeira request (o `goto` do portal,
+pelo IP do servidor) falha, a busca **troca o Chromium local por uma sessão Steel** e segue
+por ela até o fim (`irPelaReserva()` em `src/TRF4Crawler.js`).
+
+- **Quando entra:** só falha do `goto` (`gotoComRetry`). Seletor sumido, filtro ou zero
+  resultados **não** trocam de rota — isso é página mudada, não acesso.
+- **Quando existe:** `STEEL_API_KEY` presente e a execução ainda não está num navegador
+  remoto (`JUR_BROWSER_CDP` vazio). Sem chave, tudo como antes: 3 tentativas diretas.
+  Com reserva: 2 diretas (≈38s) + 2 pela Steel (≈40s com a abertura), para caber nos 90s
+  do smoke.
+- **Sessão:** aberta pelo helper do servidor (`servidor/navegadores/remotos.js`,
+  `comNavegadorRemoto`, ordem fixa `steel`), **sem proxy** (o egresso da Steel abre o portal
+  sem ele, e proxy é cobrado por tráfego) e com o resolvedor de captcha ligado. Liberada
+  sempre no `close()` do crawler. A Kernel não entra na reserva e segue intocada no helper.
+- **Classe da falha:** se a reserva também falhar, o erro lançado é o da rota **direta** com
+  uma frase fixa ("A reserva pela Steel também não carregou o portal."), então a classe do
+  kaizen continua a da seção acima. O texto cru da Steel vai só para o log: poderia trazer
+  "HTTP 403" da API do fornecedor (viraria `bloqueio_ip` do tribunal) ou a URL CDP com a chave.
+- A sessão aberta pelo crawler não passa pela vaga remota do servidor
+  (`JUR_CONCORRENCIA_REMOTA`): ela só existe enquanto o portal estiver falhando direto.
+- Medido em 05/12/2026 (falha direta simulada): portal e busca carregaram pela Steel, 87.826
+  resultados para "dano moral", 52s no total. Pela Steel a página chega mais devagar e o
+  `jQuery.fn.collapse` ainda não existia; a expansão da pesquisa avançada agora confere isso
+  e cai nos fallbacks.
+
+Travado sem rede em `tests/trf4-reserva-steel.test.js`.
