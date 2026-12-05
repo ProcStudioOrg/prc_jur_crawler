@@ -16,6 +16,7 @@ test('gera uma visão humana somente com comandos fora do caminho normal', () =>
 
   assert.match(markdown, /\| STJ \| sem-acesso \| `jur stj` \|/);
   assert.match(markdown, /\| TJSP \| instavel \| `jur tjsp` \|/);
+  assert.match(markdown, /\| TCEBA \| instavel \| `jur tceba` \|/);
   assert.doesNotMatch(markdown, /\| TJPR \|/);
   assert.equal(
     existsSync(COBERTURA_LEGADA),

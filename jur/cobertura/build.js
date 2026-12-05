@@ -217,6 +217,11 @@ Object.assign(JURISPRUDENCIA.TJGO, {
   status: 'sem-acesso',
   nota: 'Desde out/2026 o POST da busca exige token do Cloudflare Turnstile (sitekey 0x4AAAAAABeYdOewv6AT0dzB; o #btnBuscar nasce desabilitado e só o callback do widget o habilita). Sem token válido o servidor devolve HTTP 200 com a própria tela do formulário, sem painel de resultados — com token vazio, token falso e com JSESSIONID. As lupas AJAX continuam livres. O Navigator lança erro explícito em vez de "0 resultados"; não automatizamos captcha. Antes (até 27/08/2026) o Turnstile era só para o download do original.',
 });
+// Smoke/sentinela de 27/11/2026, remedido em 03/12 e 05/12/2026 (agente-fixer).
+Object.assign(JURISPRUDENCIA.TCEBA, {
+  status: 'instavel',
+  nota: 'obterDecisoes responde HTTP 500 AmbienteException ("Problemas tecnicos impediram a execucao da acao solicitada") desde 27/11/2026, e a propria tela do portal no Chrome recebe o mesmo 500. Medido em 05/12/2026, 9o dia: falha em TODA rota de busca, nao so na de texto livre — termo+teto 5000 em 72,6 s, termo estreito em 48,3 s, so anoDecisao em 1,6 s, so numeroProtocolo+ano em 5,8 s. Logo a CONSULTA POR NUMERO tambem esta fora, e o TCE-BA nao verifica julgado nenhum enquanto isso. O servidor esta no ar e so a execucao da busca quebrou: pedido sem filtro e recusado em 0,5 s com NegocioException "Pelo menos 1 filtro deve ser informado", e os combos (obterColegiados, obterConselheiros) seguem 200. O crawler nomeia a queda (classe Kaizen portal_fora) em vez de devolver 500 cru ou zero; com as 3 tentativas e o backoff, uma busca pela CLI leva ~16 min para desistir. NAO HA PLANO B: contas nao e Judiciario, nao ha DataJud nem numero CNJ.',
+});
 
 const REPO = {
   TCECE: { crawler: 'src/TCECECrawler.js', codegen: 'completo', tests: 'src/TCECETestes.js', skills: [], extra: 'TCECENavigator.js (API publica do Contexto) + TCECEChecker.js (indice e consulta processual independente). Relator e ementa completa exigem o PDF publico; o indice nao oferece filtro de relator.' },
@@ -567,6 +572,7 @@ const MOTIVO_FALHA = {
   TJMA: 'Busca por termo bloqueada por captcha; `-n` usa apenas o DataJud.',
   TJPB: 'API pública respondeu HTTP 503 em medições consecutivas.',
   TJMT: 'API em manutenção declarada ("Site em manutenção — TJMT", HTTP 503) desde 19/10/2026.',
+  TCEBA: 'Servidor do tribunal responde HTTP 500 em toda rota de busca, inclusive consulta por número, desde 27/11/2026.',
   TJGO: 'A busca passou a exigir Cloudflare Turnstile (out/2026); não automatizamos captcha. Lupas seguem livres.',
   TCEPA: 'WAF F5 Shape devolve captcha de imagem já no primeiro request desde 19/10/2026; não automatizamos captcha.',
   TJRN: 'Domínio bloqueado por 403/Akamai; `-n` confirma somente o processo.',
