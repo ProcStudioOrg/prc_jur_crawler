@@ -1,4 +1,16 @@
+const { chromium } = require('playwright');
 const BaseCrawler = require('./BaseCrawler');
+const remotos = require('../servidor/navegadores/remotos');
+
+/**
+ * Reserva do TRF4 (05/12/2026, pedido do Bruno): "arruma o código para usar o steel como
+ * backup se a primeira request não for". O TRF4 continua operacional no catálogo; quando o
+ * acesso direto (IP do servidor) não carrega o portal, a busca segue por uma sessão Steel.
+ * Sem proxy de propósito: o egresso da Steel abre o portal sem ele (medido em 05/12/2026) e
+ * proxy é cobrado por tráfego. O resolvedor de captcha fica ligado porque o Cloudflare do
+ * TRF4 pode pedir Turnstile, e a Steel o resolve sozinha.
+ */
+const RESERVA = { ordem: 'steel', captcha: true, proxy: false };
 
 /**
  * Crawler for TRF4 (Tribunal Regional Federal da 4ª Região) jurisprudência
@@ -10,6 +22,37 @@ class TRF4Crawler extends BaseCrawler {
     this.baseUrl = 'https://eproc-jur.trf4.jus.br/eproc2trf4/externo_controlador.php?acao=jurisprudencia@jurisprudencia/pesquisar';
     // Logs de progresso roteáveis (o Checker precisa de stdout limpo p/ JSON)
     this.log = options.log ?? console.log.bind(console);
+    // Reserva pela Steel (ver RESERVA): injetáveis só para os testes sem rede.
+    this.reservaConfigurada = options.reservaConfigurada ?? TRF4Crawler.reservaConfigurada;
+    this.abrirReserva = options.abrirReserva ?? TRF4Crawler.abrirReservaSteel;
+    this.conectarCdp = options.conectarCdp ?? ((cdp) => chromium.connectOverCDP(cdp));
+    this.reserva = null;
+  }
+
+  /**
+   * Há reserva quando a Steel tem chave e esta execução ainda não está num navegador remoto
+   * (rota remota do servidor = JUR_BROWSER_CDP preenchido; aí não há para onde cair).
+   */
+  static reservaConfigurada() {
+    return !process.env.JUR_BROWSER_CDP && remotos.configurados(RESERVA.ordem).length > 0;
+  }
+
+  /**
+   * Abre uma sessão Steel pelo helper do servidor (`comNavegadorRemoto`, o mesmo do Falcão e
+   * do STJ) e a segura até `fechar()`: o helper libera a sessão no `finally` dele quando o
+   * callback termina, então o callback só termina quando o crawler fecha.
+   * @returns {Promise<{cdp: string, fechar: () => Promise<void>}>}
+   */
+  static abrirReservaSteel() {
+    return new Promise((pronto, falhou) => {
+      let soltar;
+      const segurando = new Promise((r) => { soltar = r; });
+      const fim = remotos.comNavegadorRemoto((cdp) => {
+        pronto({ cdp, fechar: async () => { soltar(); await fim.catch(() => {}); } });
+        return segurando;
+      }, RESERVA);
+      fim.catch(falhou); // só vale antes de `pronto`; depois a promessa já resolveu
+    });
   }
 
   /**
@@ -30,13 +73,14 @@ class TRF4Crawler extends BaseCrawler {
    * certificado para contornar isso** — aceitar certificado expirado abriria a porta para
    * man-in-the-middle numa ferramenta cuja função é confirmar autenticidade de julgado.
    */
-  async gotoComRetry(tentativas = 3) {
+  async gotoComRetry(tentativas = this.reservaConfigurada() ? 2 : 3) {
     let ultimoErro;
     for (let i = 1; i <= tentativas; i++) {
       try {
         // Orçamento apertado de propósito: 3 × 18s + backoff (1,5s + 3s) ≈ 58s, e a espera do
         // seletor logo abaixo custa até mais 20s. Precisa caber nos 90s do tests/smoke.js —
         // com 5 tentativas de 45s a falha levava ~900s, o que é pior que falhar: trava a suíte.
+        // Com a reserva pela Steel são 2 diretas (≈38s) + 2 pela Steel (≈40s com a abertura).
         const resp = await this.page.goto(this.baseUrl, {
           waitUntil: 'domcontentloaded',
           timeout: 18000,
@@ -98,10 +142,65 @@ class TRF4Crawler extends BaseCrawler {
   }
 
   /**
+   * O acesso direto não carregou o portal: troca o Chromium local por uma sessão Steel e
+   * tenta de novo por lá. Só para falha do `goto` (a primeira request) — seletor sumido,
+   * filtro ou zero resultados não trocam de rota, porque isso é página mudada, não acesso.
+   *
+   * Se a reserva também falhar, o erro LANÇADO é o da rota direta, com uma frase fixa ao
+   * final: a classe do kaizen continua a mesma que o 04/12 definiu (`portal_fora` para
+   * 5xx/não-resposta, `bloqueio_ip` para conexão recusada, `desconhecido` para DNS). O texto
+   * cru da Steel vai só para o log: ele poderia trazer "HTTP 403" da API do fornecedor (que
+   * viraria `bloqueio_ip` do tribunal) ou a URL CDP com a chave.
+   */
+  async irPelaReserva(direto) {
+    this.log(`${direto.message.split('. ')[0]} — tentando pela Steel (navegador remoto de reserva)`);
+    try {
+      this.reserva = await this.abrirReserva();
+    } catch (e) {
+      this.log(`Reserva pela Steel não abriu sessão: ${e.message}`);
+      throw new Error(`${direto.message} A reserva pela Steel não abriu sessão.`);
+    }
+    await BaseCrawler.prototype.close.call(this).catch(() => {});
+    try {
+      this.browser = await this.conectarCdp(this.reserva.cdp);
+      this.context = this.browser.contexts()[0] ?? (await this.browser.newContext());
+      this.page = this.context.pages()[0] ?? (await this.context.newPage());
+      this.page.setDefaultTimeout(this.timeout);
+    } catch {
+      // Erro de CDP pode conter a URL de conexão (com a chave): nunca repassar o texto.
+      this.log('Reserva pela Steel: a sessão abriu, mas o CDP não conectou.');
+      throw new Error(`${direto.message} A reserva pela Steel não conectou.`);
+    }
+    try {
+      await this.gotoComRetry(2);
+    } catch (e) {
+      this.log(`Reserva pela Steel também falhou: ${e.message.split('. ')[0]}`);
+      throw new Error(`${direto.message} A reserva pela Steel também não carregou o portal.`);
+    }
+    this.log('TRF4: portal carregou pela Steel; a busca segue por ela.');
+  }
+
+  /** Fecha o navegador e, se a busca caiu na reserva, libera a sessão Steel (sempre). */
+  async close() {
+    try {
+      await super.close();
+    } finally {
+      const reserva = this.reserva;
+      this.reserva = null;
+      if (reserva) await reserva.fechar().catch(() => {});
+    }
+  }
+
+  /**
    * Navigate to the jurisprudência search page
    */
   async navigateToSearch() {
-    await this.gotoComRetry();
+    try {
+      await this.gotoComRetry();
+    } catch (direto) {
+      if (this.reserva || !this.reservaConfigurada()) throw direto;
+      await this.irPelaReserva(direto);
+    }
     // NÃO usar waitForLoad() aqui: ele espera 'networkidle', e a página do TRF4 deixa
     // infra-impressao-global.css pendurado indefinidamente — o networkidle nunca chega e a
     // busca morre por timeout mesmo com a página já utilizável. Espere o campo de busca,
@@ -115,7 +214,9 @@ class TRF4Crawler extends BaseCrawler {
     // Expand "Pesquisa avançada" - try multiple approaches
     const expanded = await this.page.evaluate(() => {
       // Approach 1: jQuery Bootstrap collapse
-      if (typeof jQuery !== 'undefined') {
+      // Sem `jQuery.fn.collapse` (bootstrap ainda não carregou — medido pela Steel em
+      // 05/12/2026, onde a página chega mais devagar) os fallbacks abaixo expandem.
+      if (typeof jQuery !== 'undefined' && typeof jQuery.fn.collapse === 'function') {
         jQuery('#divPesquisaAvancada').collapse('show');
         return 'jquery';
       }
