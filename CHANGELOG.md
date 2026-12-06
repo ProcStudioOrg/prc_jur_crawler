@@ -11,6 +11,43 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.11 — 06/12/2026
+
+Rodada do agente-fixer sobre as três falhas da sentinela de 05/12/2026. Nenhuma era mudança de
+tela: duas eram o tribunal falhando e uma era o WAF do tribunal nos barrando — e, nas três, o
+conserto foi o crawler **saber dizer de quem é a falha**, porque classe errada no Kaizen vira
+conserto errado no dia seguinte. Sem mudança de contrato da API.
+
+- **TJRO — o gate do WAF deixou de ser o User-Agent.** Medido do mesmo IP e no mesmo minuto,
+  seis pedidos alternados: UA de Chrome sozinho tomou a página "STIC - Página Bloqueada" 3/3, e
+  com `Accept-Language` + `Sec-Fetch-*` + `sec-ch-ua*` respondeu JSON 3/3. O Navigator passa a
+  mandar o cabeçalho que a própria SPA do portal manda (sem `Accept-Encoding`: o Node não
+  descomprime sozinho).
+- **TJRO — o desafio JS do F5/BIG-IP (TSPD) apareceu na frente da API**, que o mapeamento media
+  como livre dele. Corpo HTML com HTTP 200 numa API que só responde JSON agora é nomeado como
+  bloqueio em vez de "Resposta não-JSON"; HTML com status de erro continua sendo o servidor dele
+  falhando.
+- **TCE-SP — o prazo do crawler não cabia no orçamento de quem o chama.** Eram 3 tentativas ×
+  60 s = exatamente os 180 s da sentinela, então o executor matava o processo antes de o
+  Navigator falar, e a falha chegava como `timeout apos 180000ms`, sem tribunal e sem caminho.
+  Agora 30 s por pedido (45 s para o PDF), pior caso ~94 s, e prazo estourado nas três
+  tentativas vira `TCE-SP fora do ar: <caminho> …`. 5xx persistente na busca também; 4xx não.
+- **Falcão (TST + 24 TRTs + CSJT) — o 500 dele vinha vestido de 400.** `HTTP 400` com
+  `developerMessage: "Request execution cancelled"` nos mesmos filtros que respondem 2.265
+  acórdãos no dia seguinte. Quando a culpa é nossa, o Falcão diz o que está errado e deixa
+  `developerMessage` vazio; quando é dele, manda a genérica de suporte e o estado interno. Os
+  dois casos passam a ter nome: `Falcão fora do ar: …` (retentado) e `Falcão recusou a
+  consulta: …` (não).
+- **Falcão — a recusa de contrato mudou de HTTP 200 para 403** (ressalvas 2 e 3 corrigidas). O
+  status fica fora da mensagem de recusa de propósito: "403" nela é lido como bloqueio de IP, e
+  erro nosso de parâmetro apareceria no painel como "bloquearam nosso IP". O 403 **sem** o
+  envelope dele (o `Request blocked` do CloudFront) continua `bloqueio_ip`.
+- **Kaizen — `bloqueio por IP` entra na classe `bloqueio_ip`.** Mesma convenção que
+  `fora do ar` já tem com `portal_fora`: há WAF que bloqueia com HTTP 200 e corpo HTML ou com
+  HTTP malformado, sem 403 nenhum na mensagem para o padrão pegar.
+- Testes novos, todos sem rede: `tests/tjro-bloqueio.test.js`,
+  `tests/tcesp-portal-fora.test.js`, `tests/falcao-portal-fora.test.js`.
+
 ## 1.5.10 — 05/12/2026
 
 O TRF4 continua operacional e ganha uma reserva: quando o acesso direto não carrega o portal,
