@@ -44,6 +44,35 @@ const UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 
 /**
+ * 🔴 PRAZO POR PEDIDO, E ELE TEM DE CABER NO ORÇAMENTO DE QUEM CHAMA.
+ *
+ * O que quebrou (sentinela de 05/12/2026, falha 281 do FFD): `timeout apos 180000ms`,
+ * o prazo do EXECUTOR, sem tribunal, sem caminho e sem dono. A conta: eram 3 tentativas
+ * x 60.000 ms = 180 s, exatamente o orçamento da sentinela. Com o portal travado, o
+ * executor matava o processo ANTES de o Navigator ter chance de dizer o que viu — e o
+ * Kaizen lia `timeout`, como se fosse busca lenta nossa, não portal que não respondeu.
+ *
+ * 30 s é folga de 10x sobre o medido em 06/12/2026 (busca completa com trechos em
+ * **2,7 s**; consulta por número, que faz busca + detalhe, em **4,5 s**), e fecha o pior
+ * caso em ~94 s (3 x 30 s + as esperas de 1,2 s e 2,4 s), bem dentro dos 180 s.
+ */
+const TIMEOUT_MS = 30000;
+/**
+ * O PDF de inteiro teor é pesado e vem por redirect: prazo próprio, maior — mas ainda
+ * dentro da mesma conta (3 x 45 s + esperas = ~142 s < 180 s).
+ */
+const TIMEOUT_PDF_MS = 45000;
+
+/**
+ * Prefixo das falhas em que o problema é do servidor do TCE-SP (prazo estourado ou 5xx
+ * em todas as tentativas). O classificador do Kaizen lê "fora do ar" como `portal_fora`
+ * — a classe que diz "não é o crawler" e que a sentinela retenta. Mesmo tratamento de
+ * CARF e TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3, TJRO na 1.5.4, TJAL na 1.5.5 e
+ * TRF4 na 1.5.8.
+ */
+const FORA_DO_AR = 'TCE-SP fora do ar';
+
+/**
  * Os 14 tipos de documento (valor = id do combo `tipoDocumento`).
  * ⚠️ "Sentenca" aqui NAO e sentenca de 1o grau do Judiciario: e a decisao
  * SINGULAR de um Conselheiro. Nao anuncie "o TCE-SP tem 1o grau".
@@ -83,10 +112,13 @@ function requisitar(host, caminho, query, opts = {}) {
     const req = https.request(
       {
         host,
+        // `porta` existe para o teste offline apontar para um servidor local; em produção
+        // é sempre o 443 padrão do https.
+        ...(opts.porta ? { port: opts.porta } : {}),
         path,
         method: 'GET',
         headers: { Accept: opts.binario ? '*/*' : 'text/html,*/*', 'User-Agent': UA },
-        timeout: opts.timeout || 60000,
+        timeout: opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS),
       },
       (res) => {
         // O PDF vem por 302 para um caminho fragmentado por digitos; seguimos o redirect.
@@ -117,7 +149,13 @@ function requisitar(host, caminho, query, opts = {}) {
     req.on('error', reject);
     req.on('timeout', () => {
       req.destroy();
-      reject(new Error('timeout'));
+      // Marcado e nomeado: quem passa por `_comRetentativa` recebe "TCE-SP fora do ar"
+      // com o caminho. O "timeout" cru de antes não dizia nem o tribunal.
+      const e = new Error(`o TCE-SP não respondeu em ${opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS)}ms: ${caminho}`);
+      e.timeoutDeRede = true;
+      e.caminho = caminho;
+      e.prazoMs = opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS);
+      reject(e);
     });
     req.end();
   });
@@ -140,6 +178,9 @@ function normalizarData(d) {
 class TCESPNavigator {
   constructor(opts = {}) {
     this.tentativas = opts.tentativas || 3;
+    // Espera entre tentativas, crescente (1,2 s e 2,4 s). Parametrizada para o teste
+    // offline não gastar o relógio de verdade.
+    this.esperaMs = opts.esperaMs || 1200;
   }
 
   /**
@@ -148,21 +189,32 @@ class TCESPNavigator {
    * TCE-RS expos no Navigator dele. 4xx nao e retentado: erro de contrato nao
    * melhora repetindo (e o 400 de data ISO e justamente isso).
    */
-  async _comRetentativa(fn) {
+  async _comRetentativa(fn, caminho = '') {
     let ultimo;
     for (let i = 0; i < this.tentativas; i++) {
       try {
         const r = await fn();
         if (r && r.status >= 500 && i < this.tentativas - 1) {
           ultimo = new Error(`HTTP ${r.status} transitorio`);
-          await new Promise((s) => setTimeout(s, 1200 * (i + 1)));
+          await new Promise((s) => setTimeout(s, this.esperaMs * (i + 1)));
           continue;
         }
         return r;
       } catch (e) {
         ultimo = e;
-        await new Promise((s) => setTimeout(s, 1200 * (i + 1)));
+        await new Promise((s) => setTimeout(s, this.esperaMs * (i + 1)));
       }
+    }
+    // 🔴 Prazo estourado em TODAS as tentativas é não-resposta do servidor DELE — o portal
+    // responde esta busca em 2-5 s quando está no ar. Sem este nome, a falha chegava ao
+    // Kaizen como o `timeout apos 180000ms` do executor (falha 281 do FFD): sem tribunal,
+    // sem caminho e classificada como se a busca lenta fosse nossa.
+    if (ultimo?.timeoutDeRede) {
+      throw new Error(
+        `${FORA_DO_AR}: ${ultimo.caminho || caminho} não respondeu em ${ultimo.prazoMs}ms em `
+        + `${this.tentativas} tentativas (erro do servidor do tribunal; o portal responde a `
+        + 'busca em 2-5 s quando está no ar).',
+      );
     }
     throw ultimo;
   }
@@ -244,9 +296,14 @@ class TCESPNavigator {
    */
   async pesquisar(params = {}) {
     const query = this.montarQuery(params);
-    const r = await this._comRetentativa(() => requisitar(HOST, CAMINHO, query));
+    const r = await this._comRetentativa(() => requisitar(HOST, CAMINHO, query), CAMINHO);
     if (r.status !== 200) {
-      const erro = new Error(`HTTP ${r.status} na busca do TCE-SP`);
+      // 5xx aqui já passou pelas 3 tentativas de `_comRetentativa`: é o servidor DELE
+      // falhando, não pedido nosso errado — e quem lê o painel precisa dessa distinção.
+      const erro = r.status >= 500
+        ? new Error(`${FORA_DO_AR}: ${CAMINHO} respondeu HTTP ${r.status} em ${this.tentativas} `
+          + 'tentativas (erro do servidor do tribunal).')
+        : new Error(`HTTP ${r.status} na busca do TCE-SP`);
       erro.status = r.status;
       erro.corpo = (r.html || '').slice(0, 300);
       // 400 e o sintoma de data em ISO — mensagem util em vez de "deu erro".
@@ -275,7 +332,7 @@ class TCESPNavigator {
    */
   async exibirProcesso(processo) {
     const query = new URLSearchParams({ proc: processo, offset: '0' }).toString();
-    const r = await this._comRetentativa(() => requisitar(HOST, CAMINHO_EXIBIR, query));
+    const r = await this._comRetentativa(() => requisitar(HOST, CAMINHO_EXIBIR, query), CAMINHO_EXIBIR);
     if (r.status !== 200) return null;
     return { html: r.html, url: `https://${HOST}${CAMINHO_EXIBIR}?${query}` };
   }
@@ -297,7 +354,7 @@ class TCESPNavigator {
     const u = new URL(url);
     const r = await this._comRetentativa(() =>
       requisitar(u.host, u.pathname, u.search.replace(/^\?/, ''), { binario: true }),
-    );
+    u.pathname);
     const ehPdf = !!(r.buffer && r.buffer.slice(0, 5).toString('latin1') === '%PDF-');
     return { ok: r.status === 200 && ehPdf, status: r.status, buffer: r.buffer, ehPdf, tipo: r.tipo };
   }
@@ -309,3 +366,7 @@ module.exports.ESCOPOS = ESCOPOS;
 module.exports.HOST = HOST;
 module.exports.HOST_PDF = HOST_PDF;
 module.exports.normalizarData = normalizarData;
+module.exports.FORA_DO_AR = FORA_DO_AR;
+module.exports.TIMEOUT_MS = TIMEOUT_MS;
+module.exports.TIMEOUT_PDF_MS = TIMEOUT_PDF_MS;
+module.exports.requisitar = requisitar;

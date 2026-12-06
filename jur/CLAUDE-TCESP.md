@@ -178,6 +178,22 @@ encontrados N registros` e **sem mensagem nenhuma** de "nenhum resultado". O
 crawler distingue zero de erro pelo **status HTTP** (lição do TJPI: um zero pode
 ser um 500 disfarçado) e avisa quando o contador não aparece.
 
+## ⚠️ Prazo: o orçamento do crawler cabe no de quem chama
+
+Medido em 06/12/2026: a busca completa com trechos responde em **2,7 s** e a consulta por
+número (busca + detalhe) em **4,5 s**. O portal é rápido; o que já quebrou foi a conta.
+
+A sentinela de 05/12/2026 (falha 281 do FFD) recebeu `timeout apos 180000ms` — o prazo do
+**executor**, sem tribunal, sem caminho e sem dono. Eram 3 tentativas × 60 s = **exatamente**
+os 180 s do orçamento: com o portal travado, o executor matava o processo antes de o Navigator
+dizer o que viu, e o Kaizen lia `timeout` ("busca lenta nossa") em vez de `portal_fora`.
+
+✅ Desde a **1.5.11**: 30 s por pedido (45 s para o PDF), pior caso ~94 s, e prazo estourado
+nas três tentativas vira **`TCE-SP fora do ar: <caminho> não respondeu em 30000ms em 3
+tentativas`**. 5xx persistente na busca também. 🔴 **4xx não**: erro de contrato nosso não
+melhora repetindo nem é queda do portal — o 400 de data em ISO é justamente isso.
+`tests/tcesp-portal-fora.test.js` trava a conta do orçamento.
+
 ## Paginação e custo
 
 - ✅ **Total EXATO, não saturado**: `offset=1690` devolve exatamente 9 de 1.699.
