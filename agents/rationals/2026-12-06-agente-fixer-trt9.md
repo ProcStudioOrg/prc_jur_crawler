@@ -85,16 +85,28 @@ mexi na rota remota — o 400 veio do servidor do Falcão, não do fornecedor de
 
 ## Evidência de que voltou
 
+Antes do conserto, provando que o pedido está correto e a base responde (egresso direto, desta
+máquina):
+
 ```
 $ ./bin/jur trt9 -q "dano moral" -di "01/10/2025" -df "31/10/2025" -m 1 --json
 {"success":true,"tribunal":"TRT9","totalResults":2265,"totaisPorColecao":{"acordaos":2265},"count":10,…}
-
-$ ./bin/jur trt9 -n "0000860-84.2024.5.09.0195" --json
-{"success":true,"tribunal":"TRT9","encontrado":true,…}
 ```
 
-A verificação ao vivo depois do conserto esperou a janela de 429 que minhas sondagens
-abriram — ver o registro da rodada em `agente-fixer/reports/2026-12-06.md`.
+Depois do conserto, **na release 1.5.11 já no ar no h2 e pela rota que a sentinela usa de
+verdade** (Steel + proxy) — os dois casos do TRT9, inclusive o exato da falha 280:
+
+```
+$ docker exec -e JUR_DADOS=/tmp/verif-trt9 jur-jur-1 node tests/sentinela.js trt9 --remoto
+ok    trt9         periodoJulgamento    18s  0 de 10 fora do filtro
+ok    trt9         numero               29s  0 de 1 fora do filtro
+2 rodados · 2 ok · 0 falhas · 0 não verificáveis · 0 pulados
+```
+
+Essa é a verificação melhor, e não só a possível: a falha veio da rota remota, e foi nela que
+conferi. Daqui não dava — as minhas quatro sondagens de recusa me puseram na janela de 429 do
+Falcão, que depois de 25 min de silêncio total ainda barrava este IP (ver o fecho da rodada em
+`agente-fixer/reports/2026-12-06.md`).
 
 E a leitura da falha, que é o entregável: o corpo exato da falha 280 agora produz
 `Falcão fora do ar: …` e classe `portal_fora` (`tests/falcao-portal-fora.test.js`), em vez de
