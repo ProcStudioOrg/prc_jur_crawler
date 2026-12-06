@@ -208,13 +208,33 @@ após as sondagens desta rodada. É bloqueio temporário por IP/rate limit, não
 mudança confirmada do contrato JSON. O crawler deve parar e aguardar cooldown;
 não fazer retry agressivo.
 
-1. **STIC bloqueia por User-Agent** — e responde **HTTP 200** com a página de bloqueio, não
-   403. Quem olhar só o status conclui que o portal está no ar e a busca veio vazia.
-   Confira o corpo. Resolve com UA de Chrome real (o Navigator já manda).
-2. **F5/BIG-IP (TSPD) na TELA, não na API.** `juris.tjro.jus.br` devolve JS ofuscado; o
-   backend não. É o mesmo desafio do TJSC, e não é captcha — resolve sozinho no Playwright
-   com `--disable-blink-features=AutomationControlled` e loop de `goto`. **O crawler não
-   precisa dele.**
+1. 🔴 **STIC bloqueia pelo CABEÇALHO INTEIRO, não só pelo User-Agent** (atualizado em
+   06/12/2026) — e responde **HTTP 200** com a página de bloqueio, não 403. Quem olhar só o
+   status conclui que o portal está no ar e a busca veio vazia. Confira o corpo.
+   Medido do mesmo IP, no mesmo minuto, seis pedidos alternados espaçados de 3 s (`curl`,
+   payload idêntico):
+
+   | Cabeçalho enviado | Resposta |
+   |---|---|
+   | UA de Chrome + `Accept`/`Origin`/`Referer` | HTTP 200 `text/html` — "STIC - Página Bloqueada", **3/3** |
+   | o mesmo + `Accept-Language` + `Sec-Fetch-*` + `sec-ch-ua*` | HTTP 200 `application/json`, **3/3** |
+
+   Determinístico nas duas direções. Por isso o Navigator manda o cabeçalho que a própria
+   SPA do portal manda (`CABECALHOS_SPA`) — não é enfeite, é o gate. ⚠️ **Sem
+   `Accept-Encoding`**: o Node não descomprime sozinho e a resposta viraria lixo binário.
+2. 🔴 **F5/BIG-IP (TSPD): era só na TELA, apareceu na API** (atualizado em 06/12/2026).
+   `juris.tjro.jus.br` devolve JS ofuscado — o mesmo desafio do TJSC, não é captcha, resolve
+   sozinho no Playwright com `--disable-blink-features=AutomationControlled` e loop de
+   `goto`. O mapeamento de 09/08/2026 media o backend como livre dele, e a sentinela de
+   05/12/2026 (falha 277 do FFD) recebeu **o desafio na frente de
+   `/search/varios_parametros/`**, três vezes, com HTTP 200: `<!DOCTYPE html>` + metas
+   `Pragma`/`Expires`/`CacheControl`, a assinatura do TSPD.
+   ✅ Desde a **1.5.11** o Navigator **nomeia** as duas páginas em vez de dizer "Resposta
+   não-JSON": corpo HTML com 200 numa API que só responde JSON é, por definição, outra coisa
+   respondendo no lugar dela. A mensagem carrega **"bloqueio por IP"**, que o Kaizen
+   classifica como `bloqueio_ip` — não como `desconhecido`, que mandava consertar crawler
+   quando o que faltava era cooldown. **Não há conserto no crawler:** espere o cooldown e,
+   se persistir, troque o egresso (é o que a família Falcão faz com Steel + proxy).
 3. 🔴 **RATE LIMIT POR IP QUE MENTE NO PROTOCOLO HTTP.** Passando de ~35 requisições sem
    pausa, o WAF responde com HTTP **malformado** (um byte `\x00` antes dos headers). O
    parser do Node rejeita antes de entregar status, e o que chega ao código é

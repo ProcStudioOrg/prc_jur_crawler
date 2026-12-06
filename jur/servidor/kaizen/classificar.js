@@ -24,7 +24,13 @@ const { FALHA_DO_FORNECEDOR } = require('../navegadores/remotos');
 const PORTAL_FORA = /\bfora do ar\b/i;
 
 const REMOTO_INDISPONIVEL = /Nenhum navegador remoto disponível|Não foi possível conectar ao navegador remoto|Navegador remoto não configurado/i;
-const BLOQUEIO_IP = /HTTP 403|\b403\b|ERR_CONNECTION_(REFUSED|RESET|CLOSED)|ERR_HTTP2_PROTOCOL_ERROR/;
+// "bloqueio por IP" é a frase que o Navigator escreve de propósito, do mesmo jeito que
+// "fora do ar": há WAF que bloqueia com HTTP **200** e corpo HTML (o STIC do TJRO, o F5
+// Shape do TCE-PA) ou com HTTP malformado, e aí não existe 403 nenhum na mensagem para o
+// padrão acima pegar. Sem isso, bloqueio do nosso egresso caía em `desconhecido` — a classe
+// que diz "ninguém sabe" e não é retentada —, e o painel mandava consertar o crawler quando
+// o que faltava era cooldown ou egresso diferente (ver TJRO na 1.5.11).
+const BLOQUEIO_IP = /HTTP 403|\b403\b|ERR_CONNECTION_(REFUSED|RESET|CLOSED)|ERR_HTTP2_PROTOCOL_ERROR|bloqueio por IP/;
 const CAPTCHA = /captcha|turnstile|recaptcha|verificação ainda não foi concluída/i;
 // Timeout do executor: "timeout apos 600000ms", sempre no começo da mensagem, e é ele que
 // precede o seletor.
