@@ -107,6 +107,7 @@ const MARCADORES = {
 };
 
 function requisitar(host, caminho, query, opts = {}) {
+  const prazoMs = opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS);
   return new Promise((resolve, reject) => {
     const path = query ? `${caminho}?${query}` : caminho;
     const req = https.request(
@@ -118,7 +119,7 @@ function requisitar(host, caminho, query, opts = {}) {
         path,
         method: 'GET',
         headers: { Accept: opts.binario ? '*/*' : 'text/html,*/*', 'User-Agent': UA },
-        timeout: opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS),
+        timeout: prazoMs,
       },
       (res) => {
         // O PDF vem por 302 para um caminho fragmentado por digitos; seguimos o redirect.
@@ -151,10 +152,10 @@ function requisitar(host, caminho, query, opts = {}) {
       req.destroy();
       // Marcado e nomeado: quem passa por `_comRetentativa` recebe "TCE-SP fora do ar"
       // com o caminho. O "timeout" cru de antes não dizia nem o tribunal.
-      const e = new Error(`o TCE-SP não respondeu em ${opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS)}ms: ${caminho}`);
+      const e = new Error(`o TCE-SP não respondeu em ${prazoMs}ms: ${caminho}`);
       e.timeoutDeRede = true;
       e.caminho = caminho;
-      e.prazoMs = opts.timeout || (opts.binario ? TIMEOUT_PDF_MS : TIMEOUT_MS);
+      e.prazoMs = prazoMs;
       reject(e);
     });
     req.end();
@@ -352,9 +353,10 @@ class TCESPNavigator {
    */
   async baixarPdf(url) {
     const u = new URL(url);
-    const r = await this._comRetentativa(() =>
-      requisitar(u.host, u.pathname, u.search.replace(/^\?/, ''), { binario: true }),
-    u.pathname);
+    const r = await this._comRetentativa(
+      () => requisitar(u.host, u.pathname, u.search.replace(/^\?/, ''), { binario: true }),
+      u.pathname,
+    );
     const ehPdf = !!(r.buffer && r.buffer.slice(0, 5).toString('latin1') === '%PDF-');
     return { ok: r.status === 200 && ehPdf, status: r.status, buffer: r.buffer, ehPdf, tipo: r.tipo };
   }
