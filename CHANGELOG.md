@@ -11,6 +11,36 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.5.12 — 07/12/2026
+
+Rodada do agente-fixer sobre a única falha da sentinela de 07/12/2026. Não foi mudança de
+tela: **o portal de processos do STF entrou em manutenção**, e o conserto foi o crawler saber
+dizer isso — e, principalmente, **não confundir portal fora do ar com processo inexistente**.
+Sem mudança de contrato da API.
+
+- **STF — `portal.stf.jus.br` em manutenção redireciona para um bucket S3 em HTTP puro.** O
+  302 aponta para `http://portal.stf.jus.br.s3-website-sa-east-1.amazonaws.com` e o `_get`
+  do Navigator só falava HTTPS: o Node recusava com `Protocol "http:" not supported`, erro
+  nosso que o Kaizen classificava como `desconhecido` — a classe que manda procurar seletor
+  quebrado — numa queda de portal. `_get` passa a escolher o módulo pelo protocolo do alvo,
+  com teto de 5 saltos, sem levar o cookie do WAF para fora de `jurisprudencia.stf.jus.br`.
+- **STF — a consulta processual tem três estados, e faltava o terceiro.** A prova de
+  existência é o redirecionamento para `detalhe.asp`; com o portal fora, nenhuma consulta
+  redireciona e **todo processo do STF viraria "não encontrado"** — a manutenção do tribunal
+  transformando processo real em processo inventado, o avesso do verificador
+  anti-alucinação. `manutencaoDoPortal()` lê a URL final e separa detalhe × ainda no portal ×
+  fora do portal, com o prefixo `STF fora do ar:` que o Kaizen lê como `portal_fora`.
+- **STF — o que ainda dá para verificar, verifica; o que não dá, erra.** `jur stf -n
+  "<CLASSE NÚMERO>"` continua respondendo pela base de jurisprudência (outro host, não
+  afetada), com ressalva de que a autuação não foi conferida; `jur stf -n <CNJ>` erra com
+  `STF fora do ar`, porque ali o portal é o único caminho (a base não indexa CNJ) e devolver
+  "não encontrado" seria afirmar que um processo real é inventado.
+
+Mapeamento e documentação: seção 04 nova com print da página de manutenção em
+`human-codegen/STF/04-consulta-processual/`, ressalva 14 no `CLAUDE-STF.md`, e aviso na tabela
+de roteamento da skill `jur-browser`. Racional em
+`agents/rationals/2026-12-07-agente-fixer-stf.md`.
+
 ## 1.5.11 — 06/12/2026
 
 Rodada do agente-fixer sobre as três falhas da sentinela de 05/12/2026. Nenhuma era mudança de
