@@ -59,6 +59,7 @@ const CAPACIDADE = {
   tcece: nao('O campo idmembrorelator esta morto no indice do Contexto. A CLI aceita --relator apenas para avisar que o filtro sera ignorado. Alternativa: buscar por termo e consultar o relator no PDF publico de cada decisao; o campo relator do resultado vem vazio.'),
 
   // ---------- nome parcial serve ----------
+  stj: sim('trecho', null, 'Nome do ministro ou trecho, sem acento serve (indice dos dados abertos). Com --scon volta a ser o codigo do ministro.'),
   tjrj: sim('trecho', ['--listar-combos']),
   tjms: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela.'),
   tjac: sim('trecho', null, 'Casa por trecho no campo nmAgente da tela. ATENCAO: em Turma Recursal o relator vem generico ("Juiz 1 Turma Recursal Unificada") — buscar por nome de pessoa nao acha julgado de Turma Recursal.'),
@@ -100,7 +101,6 @@ const CAPACIDADE = {
 
   // ---------- so codigo/id/matricula ----------
   tjma: sim('codigo', null, 'Matricula do relator. A CLI nao lista: os codigos estao em human-codegen/TJMA/09-jurisconsult/03-magistrados.json. Lembre que a busca por TEXTO do TJMA esta bloqueada por captcha de qualquer forma.'),
-  stj: sim('codigo', null, 'Codigo do ministro, nao o nome. A CLI NAO tem flag de listagem: a descricao do -r manda usar "--listar-ministros", que nao existe em bin/jur (divergencia conhecida da CLI). Lembre que o stj esta bloqueado por desafio do Cloudflare.'),
   tjpb: sim('codigo', ['--listar-filtros', 'relatores', '<termo>'], 'Id de relator, nao nome. A listagem do TJPB e AUTOCOMPLETE: exige um trecho do nome como termo.'),
   tcesc: sim('codigo', ['--listar-filtros'], 'Identificador do relator.'),
   tceba: sim('codigo', ['--listar-filtros'], 'ID do Conselheiro relator — sao apenas 7.'),

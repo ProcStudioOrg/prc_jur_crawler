@@ -4218,10 +4218,10 @@ program
 
 program
   .command('stj')
-  .description('Search STJ (Superior Tribunal de Justica) jurisprudence via SCON')
+  .description('STJ: busca nos DADOS ABERTOS do STJ (indice local, desde 04/01/2021). O SCON (bloqueado pelo Cloudflare) fica em --scon')
   .option('-q, --query <text>', 'Pesquisa livre (operadores nativos: e, ou, nao, adj, prox, mesmo, com, $)')
-  .option('-n, --numero <numero>', 'Consulta direta: "REsp 1809043" | 2019/0116080-0 | no CNJ (usa o STJChecker)')
-  .option('--base <base>', 'DESAMBIGUACAO 1 (tipo de documento): acordao (default), monocratica, sumula, informativo, tese', 'acordao')
+  .option('-n, --numero <numero>', 'Consulta direta: "REsp 1809043" | "AgInt no REsp 1809043" | 2019/0116080-0 (confere no arquivo oficial)')
+  .option('--base <base>', 'DESAMBIGUACAO 1 (tipo de documento): acordao (default), monocratica, todas (SCON: sumula, informativo, tese)', 'acordao')
   .option('-oj, --orgao <orgaos>', 'DESAMBIGUACAO 2 (orgao julgador), virgula: T1..T6, S1..S3, CE, PS, VP (ou "terceira-turma")')
   .option('-s, --secao <secao>', 'Atalho de orgao: 1|publico, 2|privado, 3|penal, corte (Secao + suas Turmas)')
   .option('-di, --data-inicio <date>', 'Judgment start date (DD/MM/YYYY)')
@@ -4229,7 +4229,7 @@ program
   .option('-dpi, --data-pub-inicio <date>', 'Publication start date (DD/MM/YYYY)')
   .option('-dpf, --data-pub-fim <date>', 'Publication end date (DD/MM/YYYY)')
   .option('--ementa <text>', 'Termos restritos ao campo Ementa (em vez de todo o espelho)')
-  .option('-r, --relator <codigo>', 'Codigo do ministro (ver --listar-ministros)')
+  .option('-r, --relator <nome>', 'Ministro relator: nome ou trecho, sem acento serve (no --scon: codigo do ministro)')
   .option('-cl, --classe <sigla>', 'Classe do processo, ex.: RESP, ARESP, HC')
   .option('--uf <uf>', 'UF de origem do processo, ex.: SP')
   .option('-p, --processo <numero>', 'Filtro por numero DENTRO da busca (use -n para consulta direta)')
@@ -4253,9 +4253,29 @@ program
   .option('--headed', 'Ignored: o SCON JA roda headful')
   .option('--headless', 'Forca modo headless — o Cloudflare do STJ costuma BLOQUEAR; use so para testar se caiu')
   .option('--json', 'Quiet mode: suppress logs, output JSON summary only')
+  .option('--scon', 'Usa o SCON (portal antigo, BLOQUEADO pelo Cloudflare desde 27/07/2026) em vez dos dados abertos')
+  .option('--sync', 'Sincroniza o indice local com dadosabertos.web.stj.jus.br (integras desde 04/01/2021 + espelhos)')
+  .option('--refazer-dias <n>', 'Com --sync: baixa de novo os ultimos N dias de publicacao (o STJ completa textos depois)', '30')
+  .option('--limite-dias <n>', 'Com --sync: no maximo N dias novos nesta rodada')
+  .option('--sem-espelhos', 'Com --sync: nao baixa os espelhos de acordaos')
+  .option('--estatisticas', 'Mostra o que o indice local tem (periodo, totais, ultima sincronizacao)')
+  .option('--indice <arquivo>', 'Arquivo SQLite do indice (default: $JUR_STJ_INDICE ou ~/.local/share/jur/stj-dados-abertos.sqlite)')
   .action(async (opts) => {
     const jsonMode = opts.json;
     const log = jsonMode ? () => {} : console.log.bind(console);
+    const STJDadosAbertosCLI = require('../src/STJDadosAbertosCLI');
+    if (!STJDadosAbertosCLI.deveUsarScon(opts)) {
+      try {
+        process.exit(await STJDadosAbertosCLI.executar(opts, { log, jsonMode }));
+      } catch (error) {
+        if (jsonMode) {
+          process.stdout.write(JSON.stringify({ success: false, error: error.message }) + '\n');
+          process.exit(1);
+        }
+        console.error('Erro:', error.message);
+        process.exit(1);
+      }
+    }
     // O default e HEADFUL de proposito: nenhuma variante de headless atravessa
     // o desafio Cloudflare do scon.stj.jus.br (ver CLAUDE-STJ.md).
     const headless = !!opts.headless;

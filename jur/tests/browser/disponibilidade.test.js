@@ -10,6 +10,8 @@ const jobs = require('../../servidor/jobs');
 const chaves = require('../../servidor/chaves');
 const conversas = require('../../servidor/conversas');
 const { criarApp } = require('../../servidor/index');
+// Desde PRC-1476 nenhum tribunal tem tentativa assistida; o TJMA (bloqueado) faz o papel aqui.
+require('../../servidor/navegadores/registro').ASSISTIDOS.add('tjma');
 const { gerarChaveBrowser, injetarChave } = require('./chave-conexao');
 
 /**
@@ -90,9 +92,9 @@ describe('disponibilidade — leitura', () => {
     try {
       assert.strictEqual(await page.getAttribute(chip('tjpr'), 'data-e'), 'ok');
       assert.strictEqual(await page.getAttribute(chip('tjsp'), 'data-e'), 'instavel');
-      assert.strictEqual(await page.getAttribute(chip('stj'), 'data-e'), 'sem-acesso');
+      assert.strictEqual(await page.getAttribute(chip('tjma'), 'data-e'), 'sem-acesso');
       const corErro = await page.$eval(':root', (el) => getComputedStyle(el).getPropertyValue('--erro').trim());
-      const corSigla = await page.$eval(`${chip('stj')} .sel`, (el) => getComputedStyle(el).color);
+      const corSigla = await page.$eval(`${chip('tjma')} .sel`, (el) => getComputedStyle(el).color);
       const hex = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
       assert.strictEqual(corSigla, hex(corErro), 'a sigla do indisponivel usa a cor de erro');
     } finally { await page.close(); }
@@ -112,10 +114,10 @@ describe('disponibilidade — leitura', () => {
   it('tribunal indisponivel nao seleciona: o clique abre a ficha', async () => {
     const page = await abrir();
     try {
-      assert.strictEqual(await page.getAttribute(`${chip('stj')} .sel`, 'aria-disabled'), 'true');
+      assert.strictEqual(await page.getAttribute(`${chip('tjma')} .sel`, 'aria-disabled'), 'true');
       // O Playwright trata aria-disabled como "nao habilitado" e recusa o clique; o usuario
       // real consegue clicar (e deve cair na ficha), por isso force.
-      await page.click(`${chip('stj')} .sel`, { force: true });
+      await page.click(`${chip('tjma')} .sel`, { force: true });
       await page.waitForSelector('#painel-ficha:not([hidden])');
       assert.deepStrictEqual(JSON.parse(await guardado(page) || '[]'), []);
     } finally { await page.close(); }
@@ -230,7 +232,7 @@ describe('escopo — selecao', () => {
       const corpo = await escopoNoPost(page);
       assert.ok(Array.isArray(corpo.tribunais) && corpo.tribunais.length > 50);
       assert.ok(corpo.tribunais.includes('stf') && corpo.tribunais.includes('tjsp'));
-      assert.ok(!corpo.tribunais.includes('stj'), 'indisponivel nao entra');
+      assert.ok(!corpo.tribunais.includes('tjma'), 'indisponivel nao entra');
     } finally { await page.close(); }
   });
 
@@ -238,10 +240,10 @@ describe('escopo — selecao', () => {
   // pedia o STJ e o modelo buscava nos outros 70 sem dizer. Agora a selecao vai como
   // esta, e o servidor recusa o STJ com o motivo certo.
   it('selecao so com um indisponivel manda ELE, nunca alarga para todos', async () => {
-    const page = await abrir(['stj']);
+    const page = await abrir(['tjma']);
     try {
       const corpo = await escopoNoPost(page);
-      assert.deepStrictEqual(corpo.tribunais, ['stj']);
+      assert.deepStrictEqual(corpo.tribunais, ['tjma']);
     } finally { await page.close(); }
   });
 
@@ -417,12 +419,12 @@ describe('ficha do tribunal', () => {
   it('tribunal indisponivel: badge vermelho, tudo que existe nao funciona, incluir desabilitado', async () => {
     const page = await abrir();
     try {
-      await page.click(`${chip('stj')} .sel`, { force: true }); // aria-disabled: so sinaliza indisponivel, o clique abre a ficha
+      await page.click(`${chip('tjma')} .sel`, { force: true }); // aria-disabled: so sinaliza indisponivel, o clique abre a ficha
       await page.waitForSelector('#painel-ficha:not([hidden])');
       assert.match(await page.textContent('#painel-ficha .badge-estado'), /Indispon/);
       assert.strictEqual(await page.getAttribute('#painel-ficha tr[data-chave="termo"] .badge', 'data-estado'), 'nao-funciona');
       assert.strictEqual(await page.isDisabled('#painel-ficha .ficha-incluir'), true);
-      assert.strictEqual(await page.isVisible('#painel-ficha .ficha-captcha'), true, 'o STJ oferece tentativa com captcha manual');
+      assert.strictEqual(await page.isVisible('#painel-ficha .ficha-captcha'), true, 'tribunal assistivel oferece tentativa com captcha manual');
     } finally { await page.close(); }
   });
 

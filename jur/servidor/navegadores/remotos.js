@@ -122,16 +122,13 @@ const rotulo = (info) => (info.reserva ? `${info.nome} (reserva)` : info.nome);
 // pela Akamai no TRF3). Medido em 13/10/2026; rode o teste antes de ampliar a lista.
 const EGRESSO_BLOQUEADO = new Set(['trf3', ...Object.values(require('../../src/FalcaoTribunais').TRIBUNAIS).map((t) => t.comando)]);
 
-// STJ: o Cloudflare mostra um desafio Turnstile em qualquer egresso (H2, Kernel, Steel).
-// Decisão de 13/10/2026: só no STJ, a Steel liga o resolvedor de captcha (medido: libera
-// em ~60-80s). Se ele falhar, o usuário resolve na tela; por isso o STJ sempre abre com
-// acompanhamento e intervenção manual. Kernel fica de fora: o solver dela exige stealth,
-// que sai por proxy residencial.
+// STJ: saiu daqui em 07/12/2026 (PRC-1476). A busca do servidor vai pelos dados abertos
+// (índice local, sem browser); a sessão Steel com resolvedor de captcha (decisão de
+// 13/10/2026) só servia ao SCON, que o servidor não chama mais.
 // Falcão (TST, TRTs, CSJT): o CloudFront recusa a faixa de IP da Steel sem proxy (403 em
 // 3 de 3 sessões, 128.14.93.x, medido em 02/12/2026) e aceita a Steel com proxy (200).
 // Só a Steel usa a opção; a Kernel segue na ordem padrão e sem stealth.
 const PERFIS = {
-  stj: { ordem: 'steel', captcha: true },
   ...Object.fromEntries(Object.values(require('../../src/FalcaoTribunais').TRIBUNAIS)
     .map((t) => [t.comando, { proxy: true }])),
 };

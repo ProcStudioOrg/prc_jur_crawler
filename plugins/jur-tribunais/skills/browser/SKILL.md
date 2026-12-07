@@ -9,13 +9,11 @@ description: Use when the user asks for jurisprudência, case law, precedents or
 A skill principal: transforma um pedido do usuário em busca executada, verificada e analisada.
 
 <HARD-GATE>
-🚨 NUNCA RODE `jur stj` — O STJ ESTÁ BLOQUEADO DESDE 27/07/2026 (desafio interativo do
-Cloudflare: 403 + cf-mitigated: challenge). Diga ao usuário que o STJ está inacessível.
-NUNCA cite um REsp de memória para compensar: o `jur-verificador` também não confirma
-nada no STJ enquanto durar o bloqueio, então o julgado é NÃO VERIFICÁVEL e não entra.
-NÃO EXISTE SUBSTITUTO PARA O STJ em lei federal infraconstitucional — ao oferecer o
-TJ/TRF local, rotule explicitamente como instância inferior. Matéria constitucional
-segue no `stf`, que está 🟢. Ver o alerta no topo de `CLAUDE.md`.
+🟢 `jur stj` BUSCA NOS DADOS ABERTOS DO STJ desde 07/12/2026 (o SCON, atrás do Cloudflare,
+ficou em `jur stj --scon` — NÃO rode `--scon`). Cobertura: 04/01/2021 em diante. Lacuna do
+próprio STJ: de fev a set/2026 não há texto (só ficha + ementa do espelho, para acórdãos) —
+repasse os `avisos[]`. Julgado anterior a 2021 não está no índice: diga isso, e NUNCA cite
+REsp de memória para compensar. Leia `CLAUDE-STJ.md` (seção dados abertos) antes de montar.
 
 NUNCA execute a busca sem antes entender a intenção do usuário.
 NUNCA cite um julgado sem passar pela skill `jur-verificador`.
@@ -194,12 +192,12 @@ SEMPRE informe o usuário a cada refinamento que você fizer.
 | Decisão monocrática de ministro do STF | `jur stf -b decisoes -r "<MINISTRO EM CAIXA ALTA>"` (741 mil docs; é uma **seleção**, não exaustiva) |
 | Informativo do STF | `jur stf -b informativos` (⚠️ resumo **sem valor oficial** — nunca cite como se fosse ementa) |
 | "Esse processo do STF existe?" / confirmar julgado do Supremo | `jur stf -n "ARE 1596565"` (classe+número, o formato nativo) ou `jur stf -n <CNJ>`. ⚠️ a base **não indexa CNJ**: buscar o número por `-q` devolve zero. ⚠️ desde 07/12/2026 o **portal de processos está em manutenção**: `-n <CNJ>` erra com `STF fora do ar` (é o único caminho do CNJ) e `-n "<CLASSE NÚMERO>"` responde pela jurisprudência com ressalva — a autuação fica sem conferir (`CLAUDE-STF.md` §14) |
-| **Interpretação de LEI FEDERAL infraconstitucional** — Código Civil, CPC, CDC, Código Penal, execução fiscal, benefício previdenciário, contrato, prescrição, "o que o STJ decidiu" | 🔴 **`jur stj` BLOQUEADO desde 27/07/2026 — NÃO RODE.** Desafio interativo do Cloudflare (403 + `cf-mitigated: challenge`); rodar só queima 10 tentativas e devolve `Target page… has been closed`. Diga que o STJ está inacessível; ofereça `trf*`/`tj*` **rotulado como instância inferior**, e diga que a orientação do STJ não pôde ser conferida. Matéria constitucional → `stf` (🟢). **Não cite REsp de memória.** As linhas abaixo valem para quando o bloqueio cair |
+| **Interpretação de LEI FEDERAL infraconstitucional** — Código Civil, CPC, CDC, Código Penal, execução fiscal, benefício previdenciário, contrato, prescrição, "o que o STJ decidiu" | `jur stj -q "<termos>"` — **dados abertos do STJ, 04/01/2021 em diante** (índice local, sem browser). Acórdãos por default; `--base monocratica`/`todas`. ⚠️ **fev–set/2026 sem texto** (lacuna do STJ): acórdão do período vem pela ementa do espelho, o resto é só ficha — repasse os `avisos[]`. ⚠️ julgado anterior a 2021 **não está no índice**. Não rode `--scon` (Cloudflare)
 | Desambiguação no STJ — **não existe Juizado, Turma Recursal nem 1º grau** | Por **órgão**, e ele define a matéria: `-s publico` (1ª Seção: tributário, administrativo, previdenciário) × `-s privado` (2ª Seção: civil, consumidor, empresarial) × `-s penal` (3ª Seção) × `-oj CE` (Corte Especial). Por **tipo de documento**: `--base acordao` (default) × `--base monocratica` (15× maior, mas não forma jurisprudência colegiada) |
 | **Tema repetitivo / precedente qualificado / IAC** — o que vincula os outros tribunais | `jur stj --temas -q "<assunto>"` (tese firmada + questão submetida + situação; roda headless). Os **acórdãos** julgados sob o rito: `jur stj -q "<termo>" --repetitivos` |
-| Recorte temático pronto do STJ (superação, distinção, afetação, rol da ANS, insignificância…) | `jur stj -q "<termo>" --nota <chave>` — são 25, escritas pela Secretaria de Jurisprudência do STJ. Liste com `jur stj --listar-notas` |
+| Recorte temático pronto do STJ (superação, distinção, afetação, rol da ANS, insignificância…) | 🔴 só no SCON (bloqueado): `--nota` dá erro nos dados abertos. Antes: `jur stj -q "<termo>" --nota <chave>` — são 25, escritas pela Secretaria de Jurisprudência do STJ. Liste com `jur stj --listar-notas` |
 | Súmula do STJ, Jurisprudência em Teses, Informativo | ⚠️ **não extraídos pelo crawler** (cada um tem tela própria). Diga isso e ofereça as URLs em `CLAUDE-STJ.md` |
-| "Esse processo do STJ existe?" / confirmar julgado do STJ | `jur stj -n "REsp 1809043"` (classe+número) ou `jur stj -n "2019/0116080-0"` (registro). ⚠️ a base **não indexa CNJ**: com número CNJ o checker cai no DataJud e confirma só que o **processo** existe, não o julgado |
+| "Esse processo do STJ existe?" / confirmar julgado do STJ | `jur stj -n "REsp 1809043"`, `jur stj -n "AgInt no AREsp 3111835"` ou `jur stj -n "2019/0116080-0"` — consulta o índice e **confere no arquivo oficial do dia** (`confirmadosNaFonte`). Número CNJ é recusado (os dados abertos não têm CNJ). `encontrado: false` não prova inexistência se o julgado pode ser anterior a 2021
 | Acórdãos de contas, TCU | `jur tcu` |
 | **Contas públicas ESTADUAIS/MUNICIPAIS do PARANÁ** — "o que o Tribunal de Contas do PR decidiu", licitação e contrato administrativo, ato de pessoal (admissão, aposentadoria e pensão de servidor), prestação de contas de prefeito/gestor, LRF, subsídio de agente político, terceirização na administração | `jur tcepr` (portal ViaJuris, HTTP direto, **sem captcha**; ementa, **tema**, inteiro teor, tesauro, **citação oficial pronta** e **permalink público** já vêm na busca). ⚠️ **NÃO é Judiciário**: não tem matéria cível/penal/trabalhista, não há número CNJ e não há DataJud. ✅ **O PR não tem TCM** — os 399 municípios estão nesta base. Ver `CLAUDE-TCEPR.md` |
 | Súmula / prejulgado / consulta com força normativa do TCE-PR | `jur tcepr -q "<termo>" --classificacao sumula` (ou `prejulgado`, `consulta-forca-normativa`, `consulta-sem-forca-normativa`, `uniformizacao-jurisprudencia`, `incidente-uniformizacao`) |
@@ -356,10 +354,10 @@ No **STF** funcionam todos, em português e minúsculas: `e`, `ou`, `não`, `"fr
 `ADJ`, `PROX` e `MESMO` **não existem** na pesquisa de jurisprudência do STF (existem no módulo
 de Repercussão Geral do portal antigo, que é outra tela). Ver `CLAUDE-STF.md`.
 
-No **STJ** funcionam **todos os oito** da barra do SCON, testados um a um: `e`, `ou`, `não`,
-`adj` (e `adj5`), `prox` (e `prox10`), `mesmo` (mesmo campo), `com` (mesmo parágrafo),
-`$` (radical) e `"frase exata"`. É a sintaxe mais rica do repositório — use `adj`/`prox` para
-precisão. Só `*` não funciona (derruba a consulta). Ver `CLAUDE-STJ.md`.
+No **STJ** (dados abertos, o padrão desde 07/12/2026) valem `e`/`ou`/`não` (ou `AND`/`OR`/`NOT`),
+`"frase exata"`, parênteses e radical `$` ou `*`. Espaço é **E**; acento é indiferente.
+`adj`/`prox`/`mesmo`/`com` eram do SCON e **não existem** no índice — use frase exata.
+`--ementa "<termos>"` restringe à ementa. Ver `CLAUDE-STJ.md`.
 
 ## Saída
 

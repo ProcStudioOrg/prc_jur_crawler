@@ -116,12 +116,10 @@
     await digitar("Pensão por morte, dependente inválido, RPPS do Paraná. A LC 233/2021 (art. 19, § 3º) já foi questionada por inconstitucionalidade?");
     await dormir(500);
     const r = linha("roteando tribunais  ", "passo");
-    for (const [t, ok] of [["TJPR", "ok"], ["STF", "ok"], ["STJ", "err"]]) {
+    for (const [t, ok] of [["TJPR", "ok"], ["STF", "ok"], ["STJ", "ok"]]) {
       await dormir(380);
       r.insertAdjacentHTML("beforeend", `<span class="${ok}">${t}${ok === "ok" ? " ✓" : " ✗"}</span>  `);
     }
-    await dormir(300);
-    r.insertAdjacentHTML("beforeend", '<span class="dim">STJ sem acesso (cloudflare) — excluído da resposta</span>');
     await dormir(700);
     linha('TJPR  <span class="q">"233/2021" pensão inválido</span>  --foro todos  -di 01/03/2021', "passo");
     await buscando("inteiro teor · 4 páginas", 2200, "57 acórdãos");

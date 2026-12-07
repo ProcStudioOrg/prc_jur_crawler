@@ -1,10 +1,8 @@
 {
   "_comentario": "Resumo em portugues para a ficha do tribunal e excecoes por funcionalidade. Nunca mencione CLI, comando ou flag: isto aparece na tela. Tribunal fora de 'ok' precisa de resumo (tests/capacidades.test.js).",
   "stj": {
-    "resumo": "Bloqueado desde 27/07/2026: o portal exige um desafio interativo do Cloudflare que não automatizamos. Não há substituto para o STJ em lei federal. Você pode tentar resolver o desafio na tela do navegador.",
-    "funcionalidades": {
-      "numero": { "estado": "ressalva", "nota": "Confirma só que o processo existe, não a decisão." }
-    }
+    "resumo": "Busca nos dados abertos do STJ (íntegras do DJe e espelhos de acórdãos, de 04/01/2021 em diante), atualizados todo dia. De fevereiro a setembro de 2026 o STJ não publicou o texto: nesse período os acórdãos vêm pela ementa do espelho.",
+    "funcionalidades": {}
   },
   "trf1": {
     "resumo": "A busca responde, mas a base está congelada desde 31/07/2025. Decisões mais recentes não aparecem.",
