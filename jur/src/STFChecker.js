@@ -115,7 +115,11 @@ class STFChecker {
   /**
    * Consulta o PROCESSO no portal do STF (autuação), por classe+número ou por
    * Número Único. Existe ⇔ o portal redireciona para `detalhe.asp?incidente=`.
-   * @returns {Object} {encontrado, incidente, numeroUnico, titulo, relator, url}
+   *
+   * Três estados, não dois: `encontrado` (redirecionou para o detalhe), não encontrado
+   * (ficou em `listarProcessos.asp`) e **`indisponivel`** (o portal está em manutenção
+   * e não respondeu nem sim nem não). Ver `STFNavigator.manutencaoDoPortal`.
+   * @returns {Object} {encontrado, indisponivel, motivo, incidente, numeroUnico, titulo, relator, url}
    */
   async consultarPortal({ classe, numero, numeroUnico } = {}) {
     const url = numeroUnico
@@ -124,8 +128,15 @@ class STFChecker {
     const r = await this.navigator._get(url);
     const final = r.url || url;
     const encontrado = /detalhe\.asp\?incidente=\d+/.test(final);
-    const out = { encontrado, url: final, consultaUrl: url, incidente: null, numeroUnico: null, titulo: null, relator: null };
-    if (!encontrado) return out;
+    const out = {
+      encontrado, url: final, consultaUrl: url, indisponivel: false, motivo: null,
+      incidente: null, numeroUnico: null, titulo: null, relator: null,
+    };
+    if (!encontrado) {
+      const manutencao = STFNavigator.manutencaoDoPortal({ url: final, body: r.body });
+      if (manutencao) { out.indisponivel = true; out.motivo = manutencao; }
+      return out;
+    }
     out.incidente = (final.match(/incidente=(\d+)/) || [])[1] || null;
     const html = Buffer.from(r.body, 'binary').toString('latin1');
     const texto = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
@@ -138,10 +149,21 @@ class STFChecker {
   /**
    * Ponto de entrada do CNJ: descobre a classe/número no portal e, a partir daí,
    * consulta a base de jurisprudência.
+   *
+   * ⚠️ Aqui o portal é o ÚNICO caminho: a base de jurisprudência não indexa CNJ
+   * (ressalva 5 do `CLAUDE-STF.md`), então sem o portal não há como descobrir a
+   * classe+número. Portal em manutenção ERRA, não devolve `encontrado: false` —
+   * "não deu para verificar" não pode sair com a mesma cara de "não existe".
    */
   async consultarNumeroUnico(numero) {
     const fmt = this.normalizarNumeroCNJ(numero);
     const portal = await this.consultarPortal({ numeroUnico: numero });
+    if (portal.indisponivel) {
+      const e = new Error(`${portal.motivo} Sem o portal, o número único não tem como virar `
+        + 'classe+número: consulte pelo formato nativo (ex.: "ARE 1596565") enquanto durar a manutenção.');
+      e.portalIndisponivel = true;
+      throw e;
+    }
     const out = {
       consulta: fmt || String(numero),
       formato: 'numero-unico-cnj',
@@ -180,7 +202,19 @@ class STFChecker {
     const jur = await this.consultarClasseNumero(entrada);
     if (p) {
       jur.processoNoPortal = await this.consultarPortal({ classe: p.classe, numero: p.numero });
-      if (!jur.encontrado && jur.processoNoPortal.encontrado) {
+      // Portal em manutenção: a base de jurisprudência respondeu e ela é a fonte do que se
+      // CITA, então a resposta vale — com o aviso de que a autuação ficou sem conferir. O
+      // `encontrado` não muda: julgado publicado continua provado por consulta oficial, e a
+      // ausência dele continua sendo "nada a citar". O que nunca pode acontecer é o silêncio
+      // do portal ser lido como prova de que o processo não existe.
+      if (jur.processoNoPortal.indisponivel) {
+        jur.portalIndisponivel = true;
+        jur.avisos = [jur.processoNoPortal.motivo];
+        jur.ressalva = jur.encontrado
+          ? 'julgado confirmado na base de jurisprudência; a autuação no portal não pôde ser conferida (portal em manutenção)'
+          : 'sem julgado publicado na base de jurisprudência para esse número; se o processo está apenas '
+            + 'autuado, não houve como conferir — o portal de processos está em manutenção';
+      } else if (!jur.encontrado && jur.processoNoPortal.encontrado) {
         jur.encontrado = true;
         jur.ressalva = 'processo existe no STF (autuado), mas sem julgado publicado na base de jurisprudência';
       }

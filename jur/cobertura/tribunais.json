@@ -32,9 +32,9 @@
       },
       "repo": {
         "crawler": "src/STFCrawler.js",
-        "extra": "STFNavigator.js (token do AWS WAF + CA intermediária via AIA + porte fiel do construtor de query da SPA) + STFChecker.js (classe+número na jurisprudência e número único CNJ no portal)",
+        "extra": "STFNavigator.js (token do AWS WAF + CA intermediária via AIA + porte fiel do construtor de query da SPA; _get escolhe http/https pelo protocolo do alvo porque o portal em manutenção redireciona para um bucket S3 em HTTP puro, e manutencaoDoPortal() separa \"portal fora do ar\" de \"processo inexistente\" pela URL final) + STFChecker.js (classe+número na jurisprudência e número único CNJ no portal; com o portal fora, classe+número responde pela jurisprudência com ressalva e o número único ERRA, porque devolver \"não encontrado\" diria que um processo real é inventado)",
         "codegen": "completo",
-        "screenshots": 27,
+        "screenshots": 28,
         "tests": "src/STFTestes.js",
         "skills": [],
         "working": true
