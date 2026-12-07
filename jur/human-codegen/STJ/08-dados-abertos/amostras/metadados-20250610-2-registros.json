@@ -1,0 +1,30 @@
+[
+ {
+  "SeqDocumento": 317769441,
+  "dataPublicacao": "2025-06-10",
+  "tipoDocumento": "ACÓRDÃO",
+  "numeroRegistro": "202501371274",
+  "processo": "HC 997282",
+  "dataRecebimento": "2025-04-16",
+  "dataDistribuição": "2025-04-22",
+  "NM_MINISTRO": "SEBASTIÃO REIS JÚNIOR",
+  "recurso": "AgRg  ",
+  "teor": "Negando",
+  "descricaoMonocratica": null,
+  "assuntos": "5847, 3546"
+ },
+ {
+  "SeqDocumento": 317706563,
+  "dataPublicacao": "2025-06-10",
+  "tipoDocumento": "DECISÃO",
+  "numeroRegistro": "202304247302",
+  "processo": "AREsp 2514761",
+  "dataRecebimento": "2023-11-22",
+  "dataDistribuição": "2023-12-07",
+  "NM_MINISTRO": "ANTONIO SALDANHA PALHEIRO",
+  "recurso": null,
+  "teor": "Concedendo",
+  "descricaoMonocratica": "Conheço do agravo de #{nome_da_parte} para dar provimento ao Recurso Especial #{campo_livre_final}",
+  "assuntos": "10982"
+ }
+]
