@@ -47,6 +47,7 @@ const chaveNome = (s) => semAcento(s).toUpperCase().replace(/\s+/g, ' ').trim();
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ordm: 'º', ordf: 'ª', sect: '§' };
 function limparTexto(html) {
   return String(html || '')
+    .replace(/\r\n?/g, '\n') // 2022–2023: a quebra de linha é só \r
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h\d)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
@@ -330,7 +331,8 @@ function normalizarMetadado(m) {
 
 function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
   const porSeq = new Map();
-  for (const t of textos || []) porSeq.set(t.nome.replace(/\.txt$/i, ''), t.dados.toString('utf8'));
+  // 2022–2023: o zip guarda os textos numa pasta do dia ("20220503/110820077.txt").
+  for (const t of textos || []) porSeq.set(t.nome.split('/').pop().replace(/\.txt$/i, ''), t.dados.toString('utf8'));
   const del = db.prepare('DELETE FROM documentos WHERE seq = ?');
   const delFts = db.prepare('DELETE FROM fts_documentos WHERE rowid = ?');
   const ins = db.prepare(`INSERT INTO documentos (seq, tipo, identificacao, classe, numero, recurso, registro, ministro, ministro_chave, orgao,

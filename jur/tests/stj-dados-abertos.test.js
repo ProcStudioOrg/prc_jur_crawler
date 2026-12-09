@@ -48,6 +48,7 @@ const DECISAO = 'DECISÃO<br>Trata-se de recurso especial sobre auxílio-acident
 
 test('limparTexto troca <br> por quebra e decodifica entidades', () => {
   assert.equal(da.limparTexto('a<br>b &amp; c<br/>&#186;'), 'a\nb & c\nº');
+  assert.equal(da.extrairEmenta(da.limparTexto('EMENTA\rPROCESSUAL CIVIL.\r1. Texto.\rACÓRDÃO\rVistos')), 'PROCESSUAL CIVIL.\n1. Texto.', '2022–2023: quebra só com \\r');
 });
 
 test('extrairEmenta pega o PRIMEIRO bloco EMENTA e para na próxima seção', () => {
@@ -294,7 +295,7 @@ test('ingestão: formato 2022–2023 (seqDocumento, ministro, datas em ms, recur
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stj-fmt-'));
   const db = da.abrirIndice(path.join(dir, 'i.sqlite'));
   const m2023 = { seqDocumento: 191936615, dataPublicacao: 1685674800000, tipoDocumento: 'ACÓRDÃO', numeroRegistro: '202300292291', processo: 'AREsp 2299207    ', dataRecebimento: 1675303200000, dataDistribuicao: 1677639600000, ministro: 'ANTONIO CARLOS FERREIRA', recurso: 'AGRAVO INTERNO', teor: 'Negando', descricaoMonocratica: null, assuntos: '9607;9607' };
-  const r = da.ingerirDia(db, { dia: '20230602', metadados: [m2023, { processo: 'REsp 1' }], textos: da.lerZip(zipar({ '191936615.txt': ACORDAO })) });
+  const r = da.ingerirDia(db, { dia: '20230602', metadados: [m2023, { processo: 'REsp 1' }], textos: da.lerZip(zipar({ '20230602/191936615.txt': ACORDAO })) });
   assert.deepEqual([r.registros, r.comTexto, r.pulados], [2, 1, 1]);
   const d = db.prepare('SELECT * FROM documentos WHERE seq = 191936615').get();
   assert.equal(d.data_publicacao, '2023-06-02', 'meia-noite de Brasília, não o dia UTC');
