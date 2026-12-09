@@ -305,6 +305,29 @@ function diasDasIntegras(recursos) {
 // O portal grafa o tipo com e sem acento conforme o ano ("DECISAO" em 2021, "DECISÃO" em 2025).
 const tipoCanonico = (t) => (/ACORD/.test(chaveNome(t)) ? 'ACÓRDÃO' : 'DECISÃO');
 
+// O STJ publicou os metadados em dois formatos. 2021 e 2024 em diante: SeqDocumento, NM_MINISTRO,
+// datas "AAAA-MM-DD" e recurso em sigla ("AgRg"). 2022–2023: seqDocumento, ministro, datas em
+// milissegundos (meia-noite de Brasília) e recurso por extenso ("AGRAVO INTERNO").
+const SIGLA_RECURSO = { 'AGRAVO INTERNO': 'AgInt', 'AGRAVO REGIMENTAL': 'AgRg', 'EMBARGOS DE DECLARACAO': 'EDcl', 'EMBARGOS DE DIVERGENCIA': 'EREsp' };
+function dataMetadado(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number' || /^\d{10,}$/.test(String(v))) {
+    return new Date(Number(v)).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  }
+  return String(v).slice(0, 10);
+}
+function normalizarMetadado(m) {
+  const rec = String(m.recurso || '').trim().replace(/\s+/g, ' ');
+  return {
+    seq: Number(m.SeqDocumento ?? m.seqDocumento),
+    ministro: m.NM_MINISTRO ?? m.ministro ?? null,
+    recurso: rec ? (SIGLA_RECURSO[chaveNome(rec)] || rec) : null,
+    dataPublicacao: dataMetadado(m.dataPublicacao),
+    dataRecebimento: dataMetadado(m.dataRecebimento),
+    dataDistribuicao: dataMetadado(m['dataDistribuição'] ?? m.dataDistribuicao),
+  };
+}
+
 function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
   const porSeq = new Map();
   for (const t of textos || []) porSeq.set(t.nome.replace(/\.txt$/i, ''), t.dados.toString('utf8'));
@@ -318,11 +341,14 @@ function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
   // Texto que já estava indexado não se perde se a republicação vier sem ele.
   const antigo = db.prepare('SELECT tem_texto, ementa, texto, orgao, data_julgamento FROM documentos WHERE seq = ?');
   let comTexto = 0;
+  let pulados = 0;
   db.exec('BEGIN');
   try {
     for (const m of metadados) {
-      const seq = Number(m.SeqDocumento);
-      if (!Number.isFinite(seq)) continue;
+      const n = normalizarMetadado(m);
+      const seq = n.seq;
+      // Registro sem número de documento não entra, mas é CONTADO: formato novo do STJ não some calado.
+      if (!Number.isFinite(seq)) { pulados++; continue; }
       const bruto = porSeq.get(String(seq));
       const prev = bruto ? null : antigo.get(seq);
       const texto = bruto ? limparTexto(bruto) : (prev?.texto || null);
@@ -331,11 +357,11 @@ function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
       const ementa = bruto ? extrairEmenta(texto) : (prev?.ementa || null);
       const orgao = bruto ? extrairOrgao(texto) : (prev?.orgao || null);
       const julg = bruto ? extrairDataJulgamento(texto) : (prev?.data_julgamento || null);
-      const p = parseProcesso(m.processo, m.recurso);
+      const p = parseProcesso(m.processo, n.recurso);
       del.run(seq); delFts.run(seq);
-      ins.run(seq, tipoCanonico(m.tipoDocumento), p.identificacao, p.classe, p.numero, String(m.recurso || '').trim() || null,
-        m.numeroRegistro || null, m.NM_MINISTRO || null, m.NM_MINISTRO ? chaveNome(m.NM_MINISTRO) : null, orgao,
-        m.dataPublicacao || null, julg, m.dataRecebimento || null, m['dataDistribuição'] ?? m.dataDistribuicao ?? null,
+      ins.run(seq, tipoCanonico(m.tipoDocumento), p.identificacao, p.classe, p.numero, n.recurso,
+        m.numeroRegistro || null, n.ministro, n.ministro ? chaveNome(n.ministro) : null, orgao,
+        n.dataPublicacao, julg, n.dataRecebimento, n.dataDistribuicao,
         m.teor || null, m.descricaoMonocratica || null, m.assuntos || null,
         temTexto, ementa, texto, dia, urlMetadados || null, urlTextos || null);
       insFts.run(seq, ementa || '', texto || '');
@@ -345,7 +371,7 @@ function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
     db.exec('ROLLBACK');
     throw e;
   }
-  return { registros: metadados.length, comTexto };
+  return { registros: metadados.length, comTexto, pulados };
 }
 
 function ingerirEspelhos(db, { registros, orgaoPadrao, arquivo, url }) {
@@ -439,7 +465,8 @@ async function sincronizar(db, { refazerDias = 30, espelhos = true, limiteDias =
       marcar.run(chave, d.metadados.url, (d.metadados.tamanho || 0) + (d.textos?.tamanho || 0),
         `${d.metadados.modificado}|${d.textos?.modificado || ''}`, r.registros, r.comTexto);
       relatorio.dias++; relatorio.registros += r.registros; relatorio.comTexto += r.comTexto; feitos++;
-      log(`íntegras ${d.dia}: ${r.registros} registros, ${r.comTexto} com texto`);
+      if (r.pulados) relatorio.erros.push(`${chave}: ${r.pulados} de ${r.registros} registros sem número de documento (formato desconhecido)`);
+      log(`íntegras ${d.dia}: ${r.registros} registros, ${r.comTexto} com texto${r.pulados ? `, ${r.pulados} PULADOS` : ''}`);
     } catch (e) {
       relatorio.erros.push(`${chave}: ${e.message}`);
       log(`íntegras ${d.dia}: ERRO ${e.message}`);
@@ -709,9 +736,9 @@ async function conferirNaFonte(julgado, { fetchFn, cache = new Map() } = {}) {
   const urlMeta = julgado.urlMetadados;
   if (!urlMeta) return { confirmado: false, motivo: 'sem URL de metadados' };
   if (!cache.has(urlMeta)) cache.set(urlMeta, JSON.parse((await baixar(urlMeta, fetchFn ? { fetchFn } : {})).toString('utf8')));
-  const reg = cache.get(urlMeta).find((m) => Number(m.SeqDocumento) === julgado.seqDocumento);
+  const reg = cache.get(urlMeta).find((m) => normalizarMetadado(m).seq === julgado.seqDocumento);
   if (!reg) return { confirmado: false, fonte: urlMeta, motivo: 'SeqDocumento não está no arquivo oficial do dia' };
-  const p = parseProcesso(reg.processo, reg.recurso);
+  const p = parseProcesso(reg.processo, normalizarMetadado(reg).recurso);
   const bate = p.classe.toUpperCase() === String(julgado.classe).toUpperCase() && p.numero === julgado.numero;
   return { confirmado: bate, fonte: urlMeta, motivo: bate ? null : `o arquivo oficial diz ${p.identificacao}` };
 }
@@ -733,7 +760,7 @@ function estatisticas(db) {
 module.exports = {
   CKAN, DESDE, ORGAOS, SECOES, CONJUNTO_INTEGRAS,
   limparTexto, extrairEmenta, extrairOrgao, extrairDataJulgamento, parseProcesso, dataEspelho,
-  traduzirConsulta, lerZip, interpretarNumero, partirSigla,
+  traduzirConsulta, lerZip, interpretarNumero, partirSigla, normalizarMetadado,
   caminhoIndice, abrirIndice, diasDasIntegras, ingerirDia, ingerirEspelhos, inferirOrgaos, sincronizar, trechoInicial,
   buscar, consultar, conferirNaFonte, estatisticas, resolverOrgaos,
 };

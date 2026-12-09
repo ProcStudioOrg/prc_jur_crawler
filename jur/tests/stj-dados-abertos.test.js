@@ -287,3 +287,28 @@ test('número do processo tem índice: espelho e consulta por número não varre
   const porNumero = plano("SELECT * FROM documentos WHERE numero = '1' AND upper(classe) = upper('REsp')");
   assert.doesNotMatch(porNumero, /SCAN documentos/, porNumero);
 });
+
+// Regressão: em 2022–2023 o STJ publicou os metadados em outro formato, e a carga real pulou
+// 559 mil registros de 2023 sem avisar. Registro copiado de metadados20230602.json.
+test('ingestão: formato 2022–2023 (seqDocumento, ministro, datas em ms, recurso por extenso) e registro pulado é contado', { skip: semFts5 || false }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stj-fmt-'));
+  const db = da.abrirIndice(path.join(dir, 'i.sqlite'));
+  const m2023 = { seqDocumento: 191936615, dataPublicacao: 1685674800000, tipoDocumento: 'ACÓRDÃO', numeroRegistro: '202300292291', processo: 'AREsp 2299207    ', dataRecebimento: 1675303200000, dataDistribuicao: 1677639600000, ministro: 'ANTONIO CARLOS FERREIRA', recurso: 'AGRAVO INTERNO', teor: 'Negando', descricaoMonocratica: null, assuntos: '9607;9607' };
+  const r = da.ingerirDia(db, { dia: '20230602', metadados: [m2023, { processo: 'REsp 1' }], textos: da.lerZip(zipar({ '191936615.txt': ACORDAO })) });
+  assert.deepEqual([r.registros, r.comTexto, r.pulados], [2, 1, 1]);
+  const d = db.prepare('SELECT * FROM documentos WHERE seq = 191936615').get();
+  assert.equal(d.data_publicacao, '2023-06-02', 'meia-noite de Brasília, não o dia UTC');
+  assert.equal(d.data_distribuicao, '2023-03-01');
+  assert.equal(d.ministro, 'ANTONIO CARLOS FERREIRA');
+  assert.equal(d.identificacao, 'AgInt no AREsp 2299207');
+  assert.equal(da.consultar(db, 'AgInt no AREsp 2299207').totalExato, 1);
+});
+
+test('sincronizar acusa registros pulados como erro', { skip: semFts5 || false }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stj-pul-'));
+  const db = da.abrirIndice(path.join(dir, 'i.sqlite'));
+  const ckan = { success: true, result: { resources: [{ name: 'metadados20230602.json', url: 'https://x/metadados20230602.json', position: 1 }] } };
+  const fetchFn = async (url) => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from(JSON.stringify(/package_show/.test(url) ? ckan : [{ processo: 'REsp 1' }])) });
+  const rel = await da.sincronizar(db, { espelhos: false, fetchFn });
+  assert.match(rel.erros.join('\n'), /integras:20230602: 1 de 1 registros sem número de documento/);
+});

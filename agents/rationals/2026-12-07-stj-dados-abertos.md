@@ -65,3 +65,8 @@
 
 Começou no h2 em 07/12/2026 às 20:30 Z, em `/dados/stj/stj-dados-abertos.sqlite`, rodando
 com o script da branch copiado para o container. Ritmo: ~5–10 s por dia de DJe, ~1.340 dias.
+
+## Correções após a carga real no h2 (09/12/2026)
+
+- **Índice por número do processo.** A busca que separa os acórdãos só com espelho (`NOT EXISTS`) e a consulta por classe+número usavam `upper(classe)` e varriam a tabela de 34 GB inteira. Novo índice `ix_doc_num` e teste de plano de consulta.
+- **Dois formatos de metadados.** Em 2022–2023 o STJ publicou `seqDocumento`, `ministro`, datas em milissegundos e recurso por extenso; 2021 e 2024+ usam `SeqDocumento`, `NM_MINISTRO`, datas `AAAA-MM-DD` e sigla. A carga pulava o formato 2022–2023 sem avisar (2023 inteiro ficou de fora). `normalizarMetadado` aceita os dois, e registro sem número de documento agora entra em `erros` da sincronização em vez de sumir.
