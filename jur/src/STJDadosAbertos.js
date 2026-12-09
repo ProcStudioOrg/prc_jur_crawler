@@ -229,7 +229,7 @@ function abrirIndice(arquivo = caminhoIndice(), { somenteLeitura = false } = {})
       teor TEXT, descricao_monocratica TEXT, assuntos TEXT,
       tem_texto INTEGER NOT NULL DEFAULT 0,
       ementa TEXT, texto TEXT,
-      dia TEXT NOT NULL,                 -- AAAAMMDD do arquivo diário
+      dia TEXT NOT NULL,                 -- AAAAMMDD do arquivo diário (AAAAMM nos meses de 2022 publicados num arquivo só)
       url_metadados TEXT, url_textos TEXT
     );
     CREATE INDEX IF NOT EXISTS ix_doc_proc ON documentos(classe, numero);
@@ -288,9 +288,12 @@ function diasDasIntegras(recursos) {
   const dias = new Map();
   for (const r of recursos) {
     const nome = r.name || r.url.split('/').pop();
-    const dia = (nome.match(/(20\d{6})/) || [])[1];
-    if (!dia || dia < DESDE_COMPACTO) continue;
-    const tipo = /\.zip/i.test(r.url) ? 'textos' : (/metadados/i.test(nome) ? 'metadados' : null);
+    // Fev, mar, abr e jul/2022 vieram num arquivo por MÊS ("metadados202202.json" + "202202.zip"):
+    // a unidade é AAAAMM, ordenada antes dos dias desse mês.
+    const dia = (nome.match(/(20\d{6})/) || nome.match(/(?:^|\D)(20\d{2}(?:0[1-9]|1[0-2]))(?:\D|$)/) || [])[1];
+    if (!dia || dia < DESDE_COMPACTO.slice(0, dia.length)) continue;
+    // O zip às vezes vem com URL sem extensão (".../download/___"): vale o nome do recurso.
+    const tipo = /\.zip/i.test(r.url) || /\.zip$/i.test(r.name || '') ? 'textos' : (/metadados/i.test(nome) ? 'metadados' : null);
     if (!tipo) continue;
     const d = dias.get(dia) || { dia };
     if (!d[tipo] || (r.position ?? 0) > d[tipo].position) {

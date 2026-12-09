@@ -110,6 +110,13 @@ test('diasDasIntegras: só de 04/01/2021 em diante, e o metadado republicado mai
   assert.equal(dias[0].dia, '20210104');
   assert.equal(dias[0].metadados.url, 'x/b.json');
   assert.equal(dias[0].textos.url, 'x/textos20210104.zip');
+  // 02/05/2022: o zip está cadastrado com URL ".../download/___"; vale o nome.
+  const semExt = da.diasDasIntegras([{ name: 'metadados20220502.json', url: 'x/m.json', position: 1 }, { name: '20220502.zip', url: 'x/download/___', position: 2 }]);
+  assert.equal(semExt[0].textos.url, 'x/download/___');
+  // Fev–abr e jul/2022: um arquivo por mês.
+  const mensal = da.diasDasIntegras([{ name: 'metadados202202.json', url: 'x/m2.json', position: 1 }, { name: '202202.zip', url: 'x/___', position: 2 },
+    { name: 'metadados20220301.json', url: 'x/d.json', position: 3 }, { name: 'dicionariointegrasdecisoes.csv', url: 'x/d.csv', position: 0 }, { name: 'metadados202012.json', url: 'x/velho.json', position: 0 }]);
+  assert.deepEqual(mensal.map((d) => [d.dia, d.textos?.url || null]), [['202202', 'x/___'], ['20220301', null]]);
 });
 
 function meta(seq, tipo, processo, extra = {}) {
