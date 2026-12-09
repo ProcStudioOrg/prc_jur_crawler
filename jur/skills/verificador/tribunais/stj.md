@@ -1,24 +1,28 @@
-# Verificação no STJ — o passo 1 do checklist NÃO se aplica
+# Verificação no STJ — pelos dados abertos (desde 07/12/2026)
 
-> # 🚨 27/07/2026 — VERIFICAÇÃO NO STJ ESTÁ INDISPONÍVEL
+> ✅ **A verificação do STJ voltou** (PRC-1476). `jur stj -n` não depende mais do SCON
+> (bloqueado pelo Cloudflare desde 27/07/2026): consulta o índice dos **dados abertos do STJ**
+> e **reabre o arquivo oficial do dia** em `dadosabertos.web.stj.jus.br` para conferir que o
+> documento está lá, com a mesma classe e número.
 >
-> O SCON entrou atrás de um **desafio interativo do Cloudflare**: `scon.stj.jus.br`
-> devolve **HTTP 403** com `cf-mitigated: challenge`, e o Playwright trava em
-> "Just a moment… responda ao desafio abaixo". Este repo não automatiza captcha.
+> ```bash
+> ./bin/jur stj -n "REsp 1809043" --json             # classe + número
+> ./bin/jur stj -n "AgInt no AREsp 3111835" --json   # com o recurso
+> ./bin/jur stj -n "2019/0116080-0" --json           # registro
+> ```
 >
-> **Consequência direta, e é a que importa:** enquanto durar o bloqueio **nenhum
-> julgado do STJ pode ser confirmado** — nem por classe+número (`REsp 1809043`),
-> nem por registro (`2019/0116080-0`). Pela invariante nº 1 do repo, julgado não
-> confirmado **não entra na resposta**. Portanto: **não cite acórdão do STJ**,
-> inclusive (e principalmente) os que você "lembra" — a memória do modelo é
-> exatamente a fonte que esta skill existe para bloquear.
+> Leia `confirmadosNaFonte` e, em cada julgado, `conferenciaFonte.confirmado`.
+> **Só cite o que voltou confirmado**, e a ementa **do texto retornado**.
 >
-> O que ainda dá para fazer: `jur stj -n <número CNJ>` cai no **DataJud**, que
-> confirma que o **processo** existe — nunca que a **decisão** existe. Isso não
-> autoriza citar a ementa. Diga ao usuário o que foi e o que não foi confirmado.
+> - **Cobertura: 04/01/2021 em diante.** `encontrado: false` **não prova** que o julgado não
+>   existe: pode ser anterior a 2021. Diga isso; não trate como alucinação confirmada.
+> - **Fev–set/2026:** o STJ não publicou o texto. O julgado aparece como ficha (processo,
+>   ministro, resultado) e, se for acórdão, com a ementa do espelho. Ficha sem ementa
+>   **confirma a existência**, não o conteúdo: não atribua tese a ela.
+> - **Número CNJ é recusado** (os dados abertos não trazem CNJ). Peça classe + número.
+> - `orgaoInferido: true` → o órgão foi deduzido; não o afirme sem conferir.
 >
-> Reteste: `curl -sI https://scon.stj.jus.br/SCON/ | grep cf-mitigated` — sumiu o
-> header, o bloqueio caiu. Ver [`../../../CLAUDE-STJ.md`](../../../CLAUDE-STJ.md).
+> As seções abaixo descrevem o SCON (`jur stj --scon`), que segue bloqueado.
 
 O STJ é o caso em que a checagem de número CNJ **atrapalha** em vez de ajudar.
 

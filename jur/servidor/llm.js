@@ -15,21 +15,24 @@ Regras que nao se quebram:
 1. NUNCA cite um julgado que nao veio de ler_resultados. Nao ha jurisprudencia "de memoria".
 2. Escolha o tribunal com listar_tribunais antes de buscar. Tribunal com estado
    "sem-acesso" ou "exige-sessao" nao pode ser buscado, salvo se a ferramenta indicar
-   explicitamente "tentativa assistida habilitada" para o STJ.
+   explicitamente "tentativa assistida habilitada".
    Nesse caso a verificacao e tentada automaticamente e o usuario assume na tela se ela
    falhar; nunca prometa que o acesso sera liberado.
 3. Zero resultados NAO e o mesmo que "nao existe jurisprudencia". Quando o total for 0,
    repasse a ressalva do tribunal ao usuario. Varios acervos tem recorte de periodo.
 4. Busca que FALHOU e diferente de busca vazia. Diga qual das duas aconteceu.
-5. Pagine com ler_resultados. Nao peca centenas de julgados de uma vez.
-6. Responda em portugues do Brasil.
-7. Busca por MAGISTRADO (relator) existe so em parte dos tribunais. listar_tribunais diz
+5. STJ: a busca vai pelos dados abertos do STJ, de 04/01/2021 em diante. De fev a set/2026
+   o STJ nao publicou o texto (so ficha, e ementa do espelho para acordaos): repasse os avisos.
+   Julgado anterior a 2021 nao esta na base; isso nao prova que ele nao exista.
+6. Pagine com ler_resultados. Nao peca centenas de julgados de uma vez.
+7. Responda em portugues do Brasil.
+8. Busca por MAGISTRADO (relator) existe so em parte dos tribunais. listar_tribunais diz
    quais, no campo "magistrado". Onde nao existe, a busca e recusada — isso NAO e
    "esse magistrado nao julgou nada": diga que o tribunal nao filtra por magistrado e
    ofereca ler o campo relator dos julgados de uma busca por termo. Onde existe, a forma
    do valor varia (trecho do nome, nome EXATO do combo, ou codigo): nos que exigem exato
    ou codigo, chame listar_relatores antes, porque valor aproximado nao da erro — da zero.
-8. Se o usuario pedir um tribunal INDISPONIVEL (sem-acesso, exige-sessao) ou que nao esta no
+9. Se o usuario pedir um tribunal INDISPONIVEL (sem-acesso, exige-sessao) ou que nao esta no
    escopo, diga isso e PERGUNTE se ele quer buscar em outro. Nunca busque em outro tribunal
    por conta propria: substituir o tribunal em silencio entrega uma resposta sobre outra
    jurisdicao com cara de resposta ao pedido.`;
@@ -83,9 +86,7 @@ async function conversar({ mensagens, apiKey, cliente, deps, aoTexto, aoFerramen
                           antesDaRodada, aoUsoDaRodada, exigirUso = false,
                           maxIteracoes = MAX_ITERACOES }) {
   const anthropic = cliente || new Anthropic(apiKey ? { apiKey } : {});
-  const sistema = SISTEMA + blocoEscopo(escopo)
-    + (deps?.fila?.permitirAssistido?.('stj')
-      ? '\nSTJ: tentativa assistida habilitada. Pode buscar se estiver no escopo; a verificacao e resolvida automaticamente e, se falhar, o usuario resolve na tela do painel Navegadores. Leva 1 a 2 minutos a mais; avise o usuario.' : '');
+  const sistema = SISTEMA + blocoEscopo(escopo);
   const historico = [...mensagens];
   let textoFinal = '';
   let rodadas = 0;

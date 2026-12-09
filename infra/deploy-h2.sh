@@ -60,7 +60,8 @@ docker rm -f jurpre >/dev/null && docker volume rm jurpre-dados jurpre-cache >/d
 # --- backup dos volumes com pausa breve ---
 B=$A/backups/$REL; mkdir -p $B
 docker pause jur-jur-1
-docker run --rm -v jur_jur-dados:/d:ro -v $B:/b alpine tar czf /b/jur_jur-dados.tgz -C /d .
+# /dados/stj e o indice dos dados abertos do STJ (34 GB), refeito a partir da fonte: fora do backup.
+docker run --rm -v jur_jur-dados:/d:ro -v $B:/b alpine tar czf /b/jur_jur-dados.tgz --exclude=./stj -C /d .
 docker run --rm -v jur_jur-cache:/d:ro -v $B:/b alpine tar czf /b/jur_jur-cache.tgz -C /d .
 docker unpause jur-jur-1
 (cd $B && sha256sum *.tgz > SHA256SUMS && sha256sum -c SHA256SUMS)

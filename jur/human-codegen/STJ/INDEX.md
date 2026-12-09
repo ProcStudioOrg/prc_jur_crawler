@@ -54,3 +54,23 @@
 | # | Seção | Descrição | Prints |
 |---|---|---|---|
 | 01 | Tela inicial | [`01-tela-inicial.txt`](07-pesquisa-pronta/01-tela-inicial.txt) | [`01.01-tela-inicial.png`](07-pesquisa-pronta/01.01-tela-inicial.png) |
+
+## `08-dados-abertos/` — Dados abertos
+
+| # | Seção | Descrição | Prints |
+|---|---|---|---|
+| 00 | Mapeamento | ⚠️ faltando | ⚠️ faltando |
+
+Pendências deste módulo:
+- seções sem descrição em texto: 00
+- seções sem print: 00
+
+## `08-dados-abertos/amostras/` — Amostras
+
+| # | Seção | Descrição | Prints |
+|---|---|---|---|
+| — | Espelho primeira turma 20260831 1 registro | ⚠️ faltando | ⚠️ faltando |
+
+Pendências deste módulo:
+- seções sem descrição em texto: —
+- seções sem print: —

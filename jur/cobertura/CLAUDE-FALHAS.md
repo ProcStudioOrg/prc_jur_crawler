@@ -6,7 +6,6 @@
 
 | Tribunal | Estado | Comando | Motivo | Guia |
 |---|---|---|---|---|
-| STJ | sem-acesso | `jur stj` | Desafio interativo do Cloudflare; não automatizamos captcha. | [CLAUDE-STJ.md](../CLAUDE-STJ.md) |
 | TRF1 | instavel | `jur trf1` | Crawler responde, mas a base está congelada desde 31/07/2025. | [CLAUDE-TRF1.md](../CLAUDE-TRF1.md) |
 | TRF3 | instavel | `jur trf3` | Host oscila ou fica inacessível mesmo antes da interação. | [CLAUDE-TRF3.md](../CLAUDE-TRF3.md) |
 | TJAC | instavel | `jur tjac` | Busca zerou termos amplos em medições repetidas; inteiro teor exige reCAPTCHA. | [CLAUDE-TJAC.md](../CLAUDE-TJAC.md) |

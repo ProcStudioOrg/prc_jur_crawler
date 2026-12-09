@@ -14,7 +14,8 @@ test('gera uma visão humana somente com comandos fora do caminho normal', () =>
   assert.equal(existsSync(FALHAS), true, 'CLAUDE-FALHAS.md deve ser gerado');
   const markdown = readFileSync(FALHAS, 'utf8');
 
-  assert.match(markdown, /\| STJ \| sem-acesso \| `jur stj` \|/);
+  assert.match(markdown, /\| TJMA \| sem-acesso \| `jur tjma` \|/);
+  assert.doesNotMatch(markdown, /\| STJ \|/, 'STJ opera pelos dados abertos desde 07/12/2026');
   assert.match(markdown, /\| TJSP \| instavel \| `jur tjsp` \|/);
   assert.match(markdown, /\| TCEBA \| instavel \| `jur tceba` \|/);
   assert.doesNotMatch(markdown, /\| TJPR \|/);

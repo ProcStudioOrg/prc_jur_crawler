@@ -50,6 +50,10 @@ services:
       LINEAR_API_KEY: "${LINEAR_API_KEY:-}"
       LINEAR_TEAM_ID: "${LINEAR_TEAM_ID:-}"
       # Sentinela diaria (04:00 de Sao Paulo): 1 liga; desligada por padrao.
+      # Índice do STJ pelos dados abertos (PRC-1476): o SCON está atrás do Cloudflare. A carga
+      # inicial é ~14 GB baixados; a diária, às 06:00 de SP, baixa os dias novos e refaz os últimos 30.
+      JUR_STJ_INDICE: "${JUR_STJ_INDICE:-/dados/stj/stj-dados-abertos.sqlite}"
+      JUR_STJ_SYNC: "${JUR_STJ_SYNC:-1}"
       JUR_SENTINELA: "${JUR_SENTINELA:-0}"
       # Teto de sessoes remotas (pagas) por rodada da sentinela.
       JUR_SENTINELA_MAX_REMOTO: "${JUR_SENTINELA_MAX_REMOTO:-6}"
