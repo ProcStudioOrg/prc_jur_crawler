@@ -11,6 +11,33 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.6.0 — 09/12/2026
+
+**O STJ volta a funcionar, agora pelos dados abertos do próprio tribunal.** O portal SCON
+está atrás de um desafio do Cloudflare desde 27/07/2026; em vez de insistir nele, o
+`jur stj` passa a buscar num índice local (SQLite FTS5, no volume do h2) montado com os
+arquivos oficiais do Diário da Justiça do STJ. Recurso novo, sem quebra de contrato.
+
+- **Cobertura:** decisões publicadas de **04/01/2021 em diante** (corte decidido pelo
+  Bruno: o acervo anterior tem pouca utilidade prática), com íntegra e as fichas de
+  ementa dos acórdãos ("espelhos") por órgão julgador. O SCON continua acessível com `--scon`.
+- **Atualização diária** às 06:00 de Brasília pelo próprio servidor (`JUR_STJ_SYNC=1`),
+  refazendo os últimos 30 dias porque o STJ completa textos depois. Primeira carga
+  automática 5 minutos após o boot quando não há índice.
+- **Verificação:** `jur stj -n "REsp 123"` acha no índice e confere o documento no arquivo
+  oficial do dia; o `jur-verificador` volta a confirmar julgado do STJ.
+- **Ressalvas que a busca devolve em `avisos`:** lacuna de textos de fev–set/2026 na fonte
+  (aparece a ficha; acórdão sai pelo espelho), órgão deduzido pelo relator e ano quando o
+  texto diz só "Ministros da Turma", e `-di/-df` caindo na data de publicação de quem não
+  traz data de julgamento no texto.
+- **Formatos da fonte tratados:** dois formatos de metadados (2022–2023 com `seqDocumento`,
+  datas em milissegundos e recurso por extenso), zip com pasta do dia, texto com quebra só
+  em `\r`, meses de 2022 publicados num arquivo só e zip com URL sem extensão. Registro
+  descartado na carga agora aparece como erro, nunca some calado.
+- STJ sai do navegador remoto (Steel) e da lista de falhas; o botão de CAPTCHA manual fica
+  só no TJSP.
+- Deploy: o backup dos volumes deixa de fora `/dados/stj` (34 GB, refeito a partir da fonte).
+
 ## 1.5.12 — 07/12/2026
 
 Rodada do agente-fixer sobre a única falha da sentinela de 07/12/2026. Não foi mudança de
