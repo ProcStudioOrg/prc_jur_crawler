@@ -234,6 +234,7 @@ function abrirIndice(arquivo = caminhoIndice(), { somenteLeitura = false } = {})
     CREATE INDEX IF NOT EXISTS ix_doc_proc ON documentos(classe, numero);
     CREATE INDEX IF NOT EXISTS ix_doc_reg ON documentos(registro);
     CREATE INDEX IF NOT EXISTS ix_doc_pub ON documentos(data_publicacao);
+    CREATE INDEX IF NOT EXISTS ix_doc_num ON documentos(numero);
     CREATE TABLE IF NOT EXISTS espelhos (
       id INTEGER PRIMARY KEY,
       identificacao TEXT, classe TEXT, numero TEXT, registro TEXT,

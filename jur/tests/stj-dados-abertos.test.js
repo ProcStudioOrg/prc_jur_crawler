@@ -274,3 +274,16 @@ test('stj-sync: desligado sem JUR_STJ_SYNC=1; ligado agenda a carga inicial e a 
   assert.deepEqual(chamadas[0].args.slice(1), ['stj', '--sync', '--json', '--refazer-dias', '30']);
   assert.match(logs[0], /1 dias · 2 registros/);
 });
+
+// Regressão: no índice real (2,5 mi de documentos, 34 GB) uma busca com espelho lia a tabela
+// inteira para cada espelho, porque o NOT EXISTS e a consulta por número não tinham índice em numero.
+test('número do processo tem índice: espelho e consulta por número não varrem documentos', { skip: semFts5 || false }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stj-plano-'));
+  const db = da.abrirIndice(path.join(dir, 'i.sqlite'));
+  const plano = (sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((r) => r.detail).join(' | ');
+  const naoExiste = plano(`SELECT count(*) FROM espelhos e WHERE NOT EXISTS (SELECT 1 FROM documentos d WHERE d.numero = e.numero
+    AND upper(d.classe) = upper(e.classe) AND d.tipo = 'ACÓRDÃO' AND d.tem_texto = 1)`);
+  assert.doesNotMatch(naoExiste, /SCAN d(\s|$)/, naoExiste);
+  const porNumero = plano("SELECT * FROM documentos WHERE numero = '1' AND upper(classe) = upper('REsp')");
+  assert.doesNotMatch(porNumero, /SCAN documentos/, porNumero);
+});
