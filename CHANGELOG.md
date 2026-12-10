@@ -11,6 +11,40 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.6.1 — 10/12/2026
+
+Rodada do agente-fixer sobre as falhas da sentinela de 10/12/2026. Não foi mudança de tela:
+**a aplicação de jurisprudência do TJPE não subiu**, e o conserto foi o crawler saber dizer
+isso. Sem mudança de contrato da API.
+
+- **TJPE — HTTP 503 ali é o roteador do OpenShift, não a API.** Toda rota do host
+  (`/api/v1/jurisprudencias`, `/api/v1/relatores` e `/`, a própria SPA) responde a página
+  padrão `Application is not available`, enquanto `www.tjpe.jus.br` respondia 200 no mesmo
+  minuto — caiu o app de jurisprudência, não o tribunal. A falha chegava ao painel como
+  `HTTP 503 da API do TJPE (<html>\r\n  <head>…`, 120 caracteres de CSS da página de erro,
+  classe `desconhecido` — a única que a sentinela **não** retenta. Agora 5xx de borda é
+  repetido 3× com espera crescente e, se persistir, sai como `TJPE fora do ar: … (erro do
+  servidor do tribunal; quem responde é o roteador do portal, não a API): Application is not
+  available …`, que o Kaizen classifica como `portal_fora`.
+- **TJPE — o HTTP 500 continua cru, de propósito.** Ali o 500 é a aplicação respondendo ao
+  *nosso* pedido (`size=200`, busca textual sem `tipoSentenca.in`, e o documento ilegível da
+  ressalva 8), e é com ele que o crawler bisecta a página e pula só o registro ruim.
+  Renomeá-lo para "fora do ar" transformaria defeito conhecido da base em queda do tribunal e
+  mataria a bissecção. 4xx também segue subindo na primeira tentativa: status é contrato.
+- **TJPE — a consulta por número falha alto.** Com a base fora do ar, `jur tjpe -n` devolve a
+  queda em vez de `encontrado: false`: inventar ausência de julgado é o que o
+  `jur-verificador` existe para impedir (mesmo buraco fechado no STF na 1.5.12 e no TJPA na
+  1.5.7). Ressalva 12 nova no `CLAUDE-TJPE.md`, com a medição das quatro rotas.
+- **TRT9 voltou** (falhas 185 e 227 do FFD, classe `fornecedor_remoto`): medido de dentro do
+  container do h2 pela rota remota da produção, os dois casos da sentinela verdes em 12 s e
+  11 s, sem 403 do CloudFront. Nada mudou no crawler — foi janela do egresso. Ressalva que
+  fica: só a Steel está configurada, então o Falcão roda sem failover.
+- **Teste de paralelismo do chat deixou de depender do relógio de parede.** O caso "roda tools
+  do mesmo turno em paralelo" media `duracao < 180 ms` e ficava vermelho quando a máquina
+  estava carregada (182 ms no gate de hoje), passando sozinho. Agora exige que as janelas de
+  execução das duas tools **se sobreponham** — critério mais forte: em série não há
+  sobreposição, por lenta que a máquina esteja (conferido por mutação do `Promise.all`).
+
 ## 1.6.0 — 09/12/2026
 
 **O STJ volta a funcionar, agora pelos dados abertos do próprio tribunal.** O portal SCON
