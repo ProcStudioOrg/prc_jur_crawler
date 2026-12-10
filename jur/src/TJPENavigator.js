@@ -59,9 +59,92 @@ const SIZE_MAX = 100;
 /** Teto do contador e da janela de paginação (padrão do Elasticsearch). */
 const TETO_RESULTADOS = 10000;
 
+/**
+ * Prefixo das falhas em que o problema é o servidor do TJPE, não o nosso pedido.
+ * O classificador do Kaizen (`servidor/kaizen/classificar.js`) lê "fora do ar" como
+ * `portal_fora` — a classe que diz "não há seletor a procurar". Mesmo tratamento de
+ * CARF e TCE-BA na 1.5.1, TCE-PR e TJDFT na 1.5.3, TJRO na 1.5.4, TJAL na 1.5.5 e
+ * TJPA na 1.5.9.
+ */
+const FORA_DO_AR = 'TJPE fora do ar';
+
+/**
+ * 🔴 QUEM RESPONDE O 503 AQUI É O ROTEADOR DO OPENSHIFT, NÃO A API.
+ *
+ * Medido em 10/12/2026 (falha 285 do FFD, sentinela das 04:04 da 1.6.0, reproduzida
+ * às 07:30 pelo mesmo caminho): TODA rota do host — `/api/v1/jurisprudencias`,
+ * `/api/v1/relatores` e até `/`, a SPA — responde **HTTP 503 com `content-type:
+ * text/html`** e o corpo padrão do roteador do OpenShift, cujo texto é
+ *
+ *     "Application is not available — The application is currently not serving
+ *      requests at this endpoint. It may not have been started or is still starting.
+ *      (...) Route and path matches, but all pods are down."
+ *
+ * Nenhum pod da aplicação está de pé: não há API para o crawler conversar, nem tela
+ * para o usuário. O TLS passou (o intermediário embutido continua válido) e a resposta
+ * veio em milissegundos — não é bloqueio, não é prazo, não é layout.
+ *
+ * ⚠️ Sem nome, isso saía como `HTTP 503 da API do TJPE (<html>\r\n <head>...` — 120
+ * caracteres de CSS da página de erro — e entrava no Kaizen como `desconhecido`, a
+ * ÚNICA classe que a sentinela não retenta, mandando procurar seletor quebrado numa
+ * API que não subiu.
+ */
+const ROTEADOR_SEM_POD = /Application is not available|not serving requests at this endpoint|all pods are down/i;
+
+/**
+ * 🔴 Status em que quem responde é a BORDA do TJPE, não a aplicação JHipster.
+ *
+ * ⚠️ 500 ficou DE FORA de propósito, e isso não é descuido: no TJPE o 500 é resposta
+ * da aplicação ao nosso pedido, e o crawler depende de recebê-lo cru e na primeira
+ * tentativa — `size=200` dá 500 (ver SIZE_MAX), busca textual sem `tipoSentenca.in`
+ * dá 500, e o documento ilegível da ressalva 8 do `CLAUDE-TJPE.md` dá 500 na página
+ * que o contém, que é o sinal com que `TJPECrawler._buscarPagina` bisecta a página e
+ * pula só o registro ruim. Renomear esse 500 para "fora do ar" transformaria defeito
+ * conhecido da base em queda do tribunal e mataria a bissecção. Um 500 que venha com
+ * a página do roteador cai aqui pelo corpo, não pelo status.
+ */
+const STATUS_DE_GATEWAY = new Set([502, 503, 504]);
+
+/** O erro é do servidor do tribunal, e não do nosso pedido? @private */
+function quedaDoTribunal(status, corpo) {
+  if (!(status >= 500)) return false;
+  return STATUS_DE_GATEWAY.has(status) || ROTEADOR_SEM_POD.test(String(corpo ?? ''));
+}
+
+/**
+ * Lê a página de erro do roteador e devolve uma linha legível em vez de HTML.
+ * A página do OpenShift é ~90 % CSS: cortar os primeiros 120 caracteres do corpo
+ * entrega `<html>\r\n <head>...` e nenhum diagnóstico.
+ * @private
+ */
+function resumoDaPaginaDeErro(texto) {
+  const t = String(texto ?? '');
+  if (!/<[a-z!]/i.test(t)) return t.slice(0, 180).trim();
+  const limpo = t
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Casa-se o título e a explicação, não "tudo até o primeiro ponto": a página segue
+  // com uma lista de TRÊS causas possíveis ("the host doesn't exist", "doesn't have a
+  // matching path", "all pods are down") que o roteador não escolhe. Repetir uma
+  // delas na mensagem seria afirmar um diagnóstico que a página não dá.
+  const titulo = /Application is not available/i.exec(limpo);
+  const explicacao = /The application is currently not serving requests[^.]*\./i.exec(limpo);
+  const partes = [];
+  if (titulo) partes.push(titulo[0].trim());
+  if (explicacao) partes.push(explicacao[0].trim());
+  return partes.length ? partes.join(' — ') : limpo.slice(0, 180);
+}
+
 class TJPENavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 90000;
+    /** retentativas de 5xx de borda; 4xx e 500 da aplicação sobem na primeira. */
+    this.retries = options.retries ?? 2;
+    /** espera entre retentativas (cresce com a tentativa); baixe nos testes */
+    this.retryDelayMs = options.retryDelayMs ?? 2000;
     this.log = options.log ?? console.log;
     this.agent = new https.Agent({
       keepAlive: true,
@@ -98,19 +181,47 @@ class TJPENavigator {
     });
   }
 
-  /** GET que exige JSON. @private */
+  /**
+   * GET que exige JSON.
+   *
+   * 5xx de borda (ver STATUS_DE_GATEWAY) é repetido com espera crescente — queda de
+   * pod costuma ser janela de segundos — e, esgotadas as tentativas, a mensagem chama
+   * a coisa pelo nome: `TJPE fora do ar: …` → `portal_fora`. Qualquer outro status
+   * sobe cru e na PRIMEIRA tentativa, porque é contrato do nosso pedido: repetir dá a
+   * mesma resposta e `e.status` é o que o Crawler usa para bisectar o 500.
+   * @private
+   */
   async _json(path) {
-    const r = await this._get(path);
-    if (r.status !== 200) {
+    const rota = String(path).split('?')[0];
+    const tentativas = this.retries + 1;
+    let ultimo = null;
+    for (let tentativa = 0; tentativa < tentativas; tentativa++) {
+      const r = await this._get(path);
+      if (r.status === 200) {
+        try {
+          return { dados: JSON.parse(r.body), headers: r.headers };
+        } catch {
+          throw new Error(`Resposta nao-JSON do TJPE (${String(r.body).slice(0, 120)})`);
+        }
+      }
       const e = new Error(`HTTP ${r.status} da API do TJPE (${String(r.body).slice(0, 120)})`);
       e.status = r.status;
-      throw e;
+      if (!quedaDoTribunal(r.status, r.body)) throw e;
+      ultimo = { status: r.status, body: r.body };
+      if (tentativa < tentativas - 1) {
+        const espera = this.retryDelayMs * (tentativa + 1);
+        this.log(`  Retry ${tentativa + 1}/${this.retries} em ${espera}ms: HTTP ${r.status} em ${rota}`);
+        await new Promise((resolver) => setTimeout(resolver, espera));
+      }
     }
-    try {
-      return { dados: JSON.parse(r.body), headers: r.headers };
-    } catch {
-      throw new Error(`Resposta nao-JSON do TJPE (${String(r.body).slice(0, 120)})`);
-    }
+    const fora = new Error(
+      `${FORA_DO_AR}: ${rota} respondeu HTTP ${ultimo.status} em ${tentativas} tentativas ` +
+      `(erro do servidor do tribunal; quem responde é o roteador do portal, não a API): ` +
+      `${resumoDaPaginaDeErro(ultimo.body)}`
+    );
+    fora.status = ultimo.status;
+    fora.portalFora = true;
+    throw fora;
   }
 
   /** Monta a querystring a partir de um objeto de filtros. @private */
@@ -172,5 +283,8 @@ TJPENavigator.HOST = HOST;
 TJPENavigator.SIZE_MAX = SIZE_MAX;
 TJPENavigator.TETO_RESULTADOS = TETO_RESULTADOS;
 TJPENavigator.AMAZON_RSA_2048_M01 = AMAZON_RSA_2048_M01;
+TJPENavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = TJPENavigator;
+module.exports.quedaDoTribunal = quedaDoTribunal;
+module.exports.resumoDaPaginaDeErro = resumoDaPaginaDeErro;

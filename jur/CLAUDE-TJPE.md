@@ -169,6 +169,46 @@ sozinho — a ressalva vale se você chamar a API na mão.
 documentos cujo `tipoSentenca` não é nem `A` nem `D`, invisíveis tanto ao portal
 quanto ao crawler. Não foram identificados.
 
+### 12. 🔴 HTTP 503 aqui é o roteador do OpenShift — a aplicação não subiu
+
+Medido em **10/12/2026** (falha 285 do FFD; a sentinela das 04:04 pegou a busca de
+`dano moral`, e às 05:30 −03 continuava igual). **Toda** rota do host responde
+**HTTP 503 com `content-type: text/html`** e a página padrão do roteador OpenShift:
+
+```
+Application is not available
+The application is currently not serving requests at this endpoint.
+It may not have been started or is still starting.
+Possible reasons: the host doesn't exist | the host exists but doesn't have a
+matching path | route and path matches, but all pods are down
+```
+
+Não é só a API: `/api/v1/jurisprudencias`, `/api/v1/relatores` e `/` — a própria SPA —
+devolvem a mesma página. No mesmo minuto, `https://www.tjpe.jus.br/` respondia **HTTP
+200**: o que caiu é o app de jurisprudência, não o tribunal. O TLS passou (o
+intermediário embutido continua válido) e a resposta veio em ~0,4 s — **não é bloqueio,
+não é prazo, não é layout**. Não há URL alternativa a tentar nem seletor a consertar.
+
+Por isso 5xx de **borda** (502/503/504, ou qualquer 5xx cujo corpo seja a página do
+roteador) é repetido 3× com espera crescente e, se persistir, sai como
+
+```
+TJPE fora do ar: /api/v1/jurisprudencias respondeu HTTP 503 em 3 tentativas (erro do
+servidor do tribunal; quem responde é o roteador do portal, não a API): Application is
+not available — The application is currently not serving requests at this endpoint.
+```
+
+que o Kaizen classifica como `portal_fora`. Antes saía como
+`HTTP 503 da API do TJPE (<html>\r\n  <head>…` — 120 caracteres de CSS da página de
+erro — e entrava como `desconhecido`, a única classe que a sentinela **não** retenta.
+
+⚠️ **O HTTP 500 NÃO é renomeado e NÃO é repetido**, de propósito: no TJPE o 500 é a
+aplicação respondendo ao *nosso* pedido (`size=200`, busca textual sem
+`tipoSentenca.in`, e o documento ilegível da ressalva 8), e é o sinal com que o crawler
+bisecta a página e pula só o registro ruim. Chamar isso de "fora do ar" transformaria
+defeito conhecido da base em queda do tribunal e mataria a bissecção. 4xx também sobe
+cru, na primeira tentativa: é contrato.
+
 ---
 
 ## Vigência da base

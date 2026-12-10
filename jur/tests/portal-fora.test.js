@@ -581,3 +581,168 @@ test('TJPA: envelope com data:null e mensagem de negocio segue sendo erro de API
     return true;
   });
 });
+
+// TJPE: a sentinela de 10/12/2026 (04:04 BRT, 1.6.0) recebeu HTTP 503 do roteador OpenShift do
+// portal de jurisprudencia — TODA rota do host responde a pagina "Application is not available",
+// inclusive `/`, a propria SPA. Sem nome, isso saia como
+// `HTTP 503 da API do TJPE (<html>\r\n  <head>...` — 120 caracteres de CSS da pagina de erro —
+// e entrava no Kaizen como `desconhecido`, a UNICA classe que a sentinela nao retenta.
+// 🔴 O 500 do TJPE ficou DE FORA de proposito: ali e a aplicacao respondendo ao nosso pedido
+// (`size=200`, busca sem `tipoSentenca.in`, e o documento ilegivel da ressalva 8 do
+// CLAUDE-TJPE.md), e o Crawler depende de receber esse 500 cru para bisectar a pagina.
+const TJPENavigator = require('../src/TJPENavigator');
+const TJPECrawler = require('../src/TJPECrawler');
+
+const PAGINA_503_OPENSHIFT = `<html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style type="text/css">
+      body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; margin: 2em 1em; }
+      h1 { font-size: 28px; font-weight: 400; }
+    </style>
+  </head>
+  <body>
+    <div>
+      <h1>Application is not available</h1>
+      <p>The application is currently not serving requests at this endpoint. It may not have been started or is still starting.</p>
+      <div class="alert alert-info">
+        <p class="info">Possible reasons you are seeing this page:</p>
+        <ul>
+          <li><strong>The host doesn't exist.</strong> Make sure the hostname was typed correctly and that a route matching this hostname exists.</li>
+          <li><strong>The host exists, but doesn't have a matching path.</strong> Check if the URL path was typed correctly and that the route was created using the desired path.</li>
+          <li><strong>Route and path matches, but all pods are down.</strong> Make sure that the resources exposed by this route (pods, services, deployment configs, etc) have at least one pod running.</li>
+        </ul>
+      </div>
+    </div>
+  </body>
+</html>`;
+
+/** Sequencia de respostas do `_get` (a camada que so entrega `{status, headers, body}`). */
+const respostasTJPE = (...lista) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (path) => {
+      chamadas.push(path);
+      const [status, body, headers] = lista[Math.min(chamadas.length - 1, lista.length - 1)];
+      return { status, headers: headers ?? { 'x-total-count': '1' }, body };
+    },
+  };
+};
+
+const PAGINA_OK = JSON.stringify([{ chave: 'abc', npu: '00569075520238172001' }]);
+
+test('TJPE: HTTP 503 passageiro e repetido e a busca segue', async () => {
+  const nav = new TJPENavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPE([503, PAGINA_503_OPENSHIFT], [200, PAGINA_OK]);
+  nav._get = r.fn;
+  const out = await nav.buscar({ 'pesquisaLivre.contains': 'dano moral', 'tipoSentenca.in': 'A,D' }, 0, 100);
+  assert.equal(out.itens.length, 1);
+  assert.equal(out.total, 1);
+  assert.equal(r.chamadas.length, 2, 'repetiu o 503 uma vez');
+  assert.equal(r.chamadas[0], r.chamadas[1], 'repete o MESMO pedido');
+});
+
+test('TJPE: HTTP 503 persistente vira "TJPE fora do ar" com a mensagem do roteador, sem HTML', async () => {
+  const nav = new TJPENavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPE([503, PAGINA_503_OPENSHIFT]);
+  nav._get = r.fn;
+  await assert.rejects(nav.buscar({ 'pesquisaLivre.contains': 'dano moral', 'tipoSentenca.in': 'A,D' }, 0, 100), (e) => {
+    assert.match(e.message, /^TJPE fora do ar: \/api\/v1\/jurisprudencias respondeu HTTP 503 em 3 tentativas/);
+    assert.match(e.message, /o roteador do portal, não a API/);
+    assert.match(e.message, /Application is not available/);
+    assert.match(e.message, /not serving requests at this endpoint/);
+    assert.doesNotMatch(e.message, /<|DOCTYPE|Helvetica|font-size/, 'nada de HTML nem de CSS na mensagem');
+    // a pagina lista TRES causas possiveis e nao escolhe nenhuma: a mensagem nao finge que escolheu
+    assert.doesNotMatch(e.message, /all pods are down|host doesn't exist/);
+    assert.equal(e.status, 503);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 3);
+  // a querystring fica FORA da mensagem: a assinatura do Kaizen nao muda com o termo buscado
+  assert.doesNotMatch(
+    `TJPE fora do ar: /api/v1/jurisprudencias respondeu HTTP 503 em 3 tentativas`,
+    /pesquisaLivre/,
+  );
+  assert.equal(classificar({
+    erro: 'TJPE fora do ar: /api/v1/jurisprudencias respondeu HTTP 503 em 3 tentativas '
+      + '(erro do servidor do tribunal; quem responde é o roteador do portal, não a API): '
+      + 'Application is not available',
+    rota: null,
+  }), 'portal_fora');
+  assert.equal(classificar({
+    erro: 'HTTP 503 da API do TJPE (<html>\r\n  <head>\r\n    <meta name="viewport")',
+    rota: null,
+  }), 'desconhecido', 'o erro cru nao tinha classe util: e por isso que ele foi renomeado');
+});
+
+test('TJPE: 4xx nao e repetido nem chamado de fora do ar', async () => {
+  const nav = new TJPENavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPE([404, '{"status":404,"title":"Not Found"}']);
+  nav._get = r.fn;
+  await assert.rejects(nav.processo('123', 'ELETRONICO'), (e) => {
+    assert.match(e.message, /^HTTP 404 da API do TJPE/);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 1, 'pedido nosso errado e contrato: repetir nao muda a resposta');
+});
+
+test('TJPE: HTTP 500 da aplicacao sobe cru e na PRIMEIRA tentativa (a bissecao depende disso)', async () => {
+  const nav = new TJPENavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPE([500, '{"status":500,"title":"Erro ao processar a consulta"}']);
+  nav._get = r.fn;
+  await assert.rejects(nav.buscar({ 'pesquisaLivre.contains': 'usucapiao', 'tipoSentenca.in': 'A,D' }, 1, 100), (e) => {
+    assert.match(e.message, /^HTTP 500 da API do TJPE/);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    assert.equal(e.status, 500, 'o Crawler bisecta por e.status === 500');
+    return true;
+  });
+  assert.equal(r.chamadas.length, 1, 'repetir o 500 do documento ilegivel so multiplicaria a espera');
+});
+
+test('TJPE: 5xx com a pagina do roteador no corpo e queda, mesmo com status 500', () => {
+  const { quedaDoTribunal } = TJPENavigator;
+  assert.equal(quedaDoTribunal(503, PAGINA_503_OPENSHIFT), true);
+  assert.equal(quedaDoTribunal(502, 'Bad Gateway'), true, '502/504 e borda: a API nem foi alcancada');
+  assert.equal(quedaDoTribunal(504, 'Gateway Timeout'), true);
+  assert.equal(quedaDoTribunal(500, PAGINA_503_OPENSHIFT), true, 'o corpo manda mais que o status');
+  assert.equal(quedaDoTribunal(500, '{"title":"Erro ao processar a consulta"}'), false, 'o 500 da aplicacao e nosso pedido');
+  assert.equal(quedaDoTribunal(404, PAGINA_503_OPENSHIFT), false, '4xx nunca e queda');
+});
+
+test('TJPE: o documento ilegivel continua sendo bisectado, e a queda do portal sobe inteira', async () => {
+  // offset 186 em HTTP 500: a pagina de 3 e recuperada em 2 documentos, com aviso
+  const navFalso = {
+    buscar: async (filtros, page, size) => {
+      if (size > 1) throw Object.assign(new Error('HTTP 500 da API do TJPE (ilegivel)'), { status: 500 });
+      if (page === 1) throw Object.assign(new Error('HTTP 500 da API do TJPE (ilegivel)'), { status: 500 });
+      if (page > 2) return { itens: [], total: 3, saturado: false };
+      return { itens: [{ chave: `k${page}`, npu: '00569075520238172001' }], total: 3, saturado: false };
+    },
+  };
+  const c = new TJPECrawler({ navigator: navFalso, log: () => {}, pageSize: 3 });
+  const r = await c._buscarPaginaTolerante({}, 0, 3);
+  assert.equal(r.itens.length, 2, 'pulou SO o offset ruim');
+  assert.equal(c._perdidos, 1);
+
+  // ja a queda do portal nao e documento ilegivel: nao bisecta, sobe inteira
+  const navFora = {
+    buscar: async () => {
+      throw Object.assign(new Error(`${TJPENavigator.FORA_DO_AR}: /api/v1/jurisprudencias respondeu HTTP 503`), { status: 503, portalFora: true });
+    },
+  };
+  const c2 = new TJPECrawler({ navigator: navFora, log: () => {}, pageSize: 3 });
+  await assert.rejects(c2._buscarPaginaTolerante({}, 0, 3), /^Error: TJPE fora do ar/);
+});
+
+test('TJPE: resumoDaPaginaDeErro tira o CSS e a lista de causas possiveis', () => {
+  const { resumoDaPaginaDeErro } = TJPENavigator;
+  assert.equal(
+    resumoDaPaginaDeErro(PAGINA_503_OPENSHIFT),
+    'Application is not available — The application is currently not serving requests at this endpoint.',
+  );
+  assert.equal(resumoDaPaginaDeErro('Service Unavailable'), 'Service Unavailable', 'corpo sem HTML passa direto');
+  assert.match(resumoDaPaginaDeErro('<html><body><h1>503</h1><p>outro erro</p></body></html>'), /^503 outro erro$/,
+    'pagina desconhecida vira texto, nao HTML');
+});
