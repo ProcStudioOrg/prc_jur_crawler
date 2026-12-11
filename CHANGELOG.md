@@ -11,6 +11,10 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## Unreleased — documentação interna
+
+- Piloto de tarefas no terminal: projeto `jurcrawler`, consulta do histórico PRC em `procstudio` e instruções dos agentes. Linear permanece oficial; sem mudança de release ou deploy.
+
 ## 1.6.2 — 11/12/2026
 
 Rodada do agente-fixer sobre a sentinela de 10/12/2026. O portal do TJPE **voltou** do 503
