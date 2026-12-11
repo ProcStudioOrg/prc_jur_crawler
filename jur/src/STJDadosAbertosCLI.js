@@ -19,12 +19,21 @@ function deveUsarScon(opts) {
 const diasAtras = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
 // Acórdãos pelo PDF do STJ, decisões pelo DJEN. Erro de uma fonte não impede a outra.
-async function complementar(db, { desde, ate = null, limite = Infinity, paralelo = 2, log }) {
+async function complementar(db, { arquivo, desde, ate = null, limite = Infinity, intervaloMs = 4300, log }) {
+  const trava = comp.adquirirTrava(arquivo);
+  if (!trava.ok) {
+    log(`complemento: outra rodada em andamento (pid ${trava.pid}); esta pula`);
+    return { desde, pulado: `outra rodada em andamento (pid ${trava.pid})`, erros: [] };
+  }
+  try { return await complementarComTrava(db, { desde, ate, limite, intervaloMs, log }); } finally { trava.soltar(); }
+}
+
+async function complementarComTrava(db, { desde, ate, limite, intervaloMs, log }) {
   const erros = [];
   let acordaos = null;
   let decisoes = null;
   try {
-    acordaos = await comp.complementarAcordaos(db, { desde, ate, limite, paralelo, log });
+    acordaos = await comp.complementarAcordaos(db, { desde, ate, limite, intervaloMs, log });
     if (acordaos.interrompido) erros.push(`complemento de acórdãos: ${acordaos.interrompido}`);
     log(`acórdãos: ${acordaos.preenchidos} preenchidos de ${acordaos.tentados} tentados (${acordaos.semDocumento} sem documento no STJ)`);
   } catch (e) { erros.push(`complemento de acórdãos: ${e.message}`); }
@@ -61,7 +70,7 @@ async function executar(opts, { log, jsonMode }) {
     // Dias recentes que o STJ publicou sem texto: completa pelo PDF do julgamento eletrônico e pelo DJEN.
     if (!opts.semComplemento) {
       const dias = parseInt(opts.complementarDias ?? 45, 10);
-      rel.complemento = await complementar(db, { desde: diasAtras(dias), log });
+      rel.complemento = await complementar(db, { arquivo, desde: diasAtras(dias), log });
       for (const e of rel.complemento.erros) rel.erros.push(e);
     }
     const stats = da.estatisticas(db);
@@ -76,10 +85,11 @@ async function executar(opts, { log, jsonMode }) {
     const desde = opts.complementarDesde || '2026-01-01';
     log(`Complementando textos ausentes desde ${desde} no índice ${arquivo}...`);
     const rel = await complementar(db, {
+      arquivo,
       desde,
       ate: opts.complementarAte || null,
       limite: opts.complementarLimite ? parseInt(opts.complementarLimite, 10) : Infinity,
-      paralelo: opts.complementarParalelo ? parseInt(opts.complementarParalelo, 10) : 2,
+      intervaloMs: opts.complementarIntervalo ? parseInt(opts.complementarIntervalo, 10) : 4300,
       log,
     });
     rel.orgaosInferidos = da.inferirOrgaos(db);

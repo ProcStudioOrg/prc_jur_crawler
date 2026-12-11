@@ -11,6 +11,22 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.1 — 11/12/2026
+
+Correções do complemento de textos do STJ depois da primeira rodada no h2.
+
+- **Ritmo do STJ.** O julgamento eletrônico limita ~15 pedidos por minuto por IP (o 16º leva
+  429 com `Retry-After`). A 1.7.0 fazia 2 sessões paralelas e parou depois de 8 acórdãos.
+  Agora: 1 pedido a cada 4,3 s, em série, e o 429 espera o `Retry-After` e repete. Uma sessão
+  serve para o PDF de qualquer acórdão, então é 1 pedido por acórdão (~20 mil por dia).
+  `--complementar-paralelo` virou `--complementar-intervalo <ms>`.
+- **Recuo do DJEN.** A publicação de 09/12/2026 veio do DJEN de 04/12, com 5 dias corridos de
+  distância, porque 07/12 saiu vazio e 08/12 é o Dia da Justiça. A 1.7.0 recuava só 4 dias.
+  Agora recua até 10 e para no primeiro dia que casa.
+- **Uma rodada por índice.** Trava `<índice>.complemento.lock`: a sincronização diária pula o
+  complemento enquanto a recuperação roda, e o SQLite espera até 5 min por um lock
+  (`busy_timeout`) em vez de falhar.
+
 ## 1.7.0 — 11/12/2026
 
 STJ: o índice completa os textos que o STJ publicou sem íntegra nos dados abertos. Em 2026 só

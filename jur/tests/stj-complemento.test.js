@@ -61,17 +61,20 @@ const resp = ({ status = 200, tipo = 'text/html', corpo = '', cookies = [], extr
   };
 };
 
-function stjFalso({ bloqueia = false } = {}) {
+function stjFalso({ bloqueia = false, limite429 = 0 } = {}) {
   const chamadas = [];
+  let recusar = limite429;
   const fn = async (url, init = {}) => {
     chamadas.push({ url, init });
     if (bloqueia) return resp({ status: 403, extra: { 'cf-mitigated': 'challenge' } });
+    if (recusar > 0) { recusar--; return resp({ status: 429, extra: { 'retry-after': '7' } }); }
     if (url.includes('/documento/mediado/')) {
       const q = new URL(url).searchParams;
       return resp({ corpo: `<iframe src='https://processo.stj.jus.br/processo/julgamento/eletronico/documento/?documento_tipo=integra&amp;documento_sequencial=${q.get('documento_sequencial')}&amp;registro_numero=${q.get('registro_numero')}&amp;publicacao_data=${q.get('publicacao_data')}'></iframe>`, cookies: ['JSESSIONID=abc; Path=/', 'TS01=x; Path=/'] });
     }
     if (url.includes('/documento/?')) {
-      if (init.headers?.cookie !== 'JSESSIONID=abc; TS01=x') return resp({ corpo: '<pre>Chamada inválida.</pre>' });
+      // A sessão de UM documento (cookie + Referer da página dele) serve para o PDF de qualquer outro.
+      if (init.headers?.cookie !== 'JSESSIONID=abc; TS01=x' || !/\/documento\/mediado\//.test(init.headers?.referer || '')) return resp({ corpo: '<pre>Chamada inválida.</pre>' });
       return resp({ tipo: 'application/pdf', corpo: Buffer.alloc(5000, 1) });
     }
     throw new Error(`url inesperada ${url}`);
@@ -90,7 +93,7 @@ test('limparTextoPdf tira o rodapé de assinatura que corta o parágrafo', () =>
 test('acórdão sem texto: PDF do julgamento eletrônico com a sessão da página intermediária', { skip: semFts5 || false }, async () => {
   const db = indice();
   const fetchFn = stjFalso();
-  const rel = await comp.complementarAcordaos(db, { fetchFn, extrairTexto: async () => PDF_TEXTO, pausaMs: 0 });
+  const rel = await comp.complementarAcordaos(db, { fetchFn, extrairTexto: async () => PDF_TEXTO, intervaloMs: 0 });
   assert.equal(rel.candidatos, 1);
   assert.equal(rel.preenchidos, 1);
   assert.match(fetchFn.chamadas[0].url, /documento_sequencial=357904996&registro_numero=202100189403&peticao_numero=-1&publicacao_data=20260212/);
@@ -116,11 +119,25 @@ test('acórdão sem texto: PDF do julgamento eletrônico com a sessão da págin
   assert.equal(depois.orgao, 'TERCEIRA TURMA');
 });
 
+test('acórdão: uma sessão para todos (1 pedido por acórdão), ritmo do limite e 429 respeita o Retry-After', { skip: semFts5 || false }, async () => {
+  const db = indice();
+  for (let s = 1; s <= 3; s++) da.ingerirDia(db, { dia: '20260213', metadados: [{ ...meta(500 + s, 'ACÓRDÃO', `REsp ${s}`, `20250000${s}`), dataPublicacao: '2026-02-13' }], textos: [] });
+  const fetchFn = stjFalso({ limite429: 1 });
+  const esperas = [];
+  const rel = await comp.complementarAcordaos(db, { fetchFn, dormirFn: async (ms) => { esperas.push(ms); }, extrairTexto: async () => PDF_TEXTO, intervaloMs: 4300 });
+  assert.equal(rel.preenchidos, 4);
+  // 429 na primeira página + página + 4 PDFs: a sessão do primeiro serve para os outros três.
+  assert.equal(fetchFn.chamadas.length, 1 + 1 + 4);
+  assert.equal(fetchFn.chamadas.filter((c) => c.url.includes('/mediado/')).length, 2, 'só a página do primeiro acórdão (repetida depois do 429)');
+  assert.ok(esperas.includes(8000), 'Retry-After 7 s + 1 s de folga');
+  assert.ok(esperas.filter((ms) => ms > 4000 && ms <= 4300).length >= 3, 'um pedido a cada ~4,3 s');
+});
+
 test('acórdão: STJ recusando (403/desafio) interrompe a rodada em vez de insistir', { skip: semFts5 || false }, async () => {
   const db = indice();
   for (let s = 1; s <= 8; s++) da.ingerirDia(db, { dia: '20260213', metadados: [{ ...meta(400 + s, 'ACÓRDÃO', `REsp ${s}`, `20250000${s}`), dataPublicacao: '2026-02-13' }], textos: [] });
   const fetchFn = stjFalso({ bloqueia: true });
-  const rel = await comp.complementarAcordaos(db, { fetchFn, extrairTexto: async () => PDF_TEXTO, pausaMs: 0, paralelo: 1, maxBloqueios: 3 });
+  const rel = await comp.complementarAcordaos(db, { fetchFn, extrairTexto: async () => PDF_TEXTO, intervaloMs: 0, maxBloqueios: 3 });
   assert.equal(rel.tentados, 3);
   assert.equal(rel.preenchidos, 0);
   assert.match(rel.interrompido, /recusou 3 pedidos seguidos/);
@@ -129,7 +146,7 @@ test('acórdão: STJ recusando (403/desafio) interrompe a rodada em vez de insis
 test('acórdão: sem pdftotext a rodada para com o motivo', { skip: semFts5 || false }, async () => {
   const db = indice();
   const semBinario = async () => { const e = new Error('pdftotext não está instalado (pacote poppler-utils)'); e.code = 'SEM_PDFTOTEXT'; throw e; };
-  const rel = await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: semBinario, pausaMs: 0 });
+  const rel = await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: semBinario, intervaloMs: 0 });
   assert.match(rel.interrompido, /poppler-utils/);
 });
 
@@ -166,8 +183,39 @@ test('decisão sem texto: DJEN do dia útil anterior, casado pelo registro; amb�
   assert.match(r.texto, /\nDECISÃO\nTrata-se de recurso especial sobre auxílio-acidente\./);
   assert.equal(r.url_textos, 'https://processo.stj.jus.br/processo/dj/documento/?seq_documento=1');
   assert.equal(db.prepare('SELECT tem_texto FROM documentos WHERE seq = 357904996').get().tem_texto, 0, 'acórdão não vem do DJEN (lá só tem o dispositivo)');
-  // Recua dia a dia (fim de semana, feriado) só enquanto falta casar: 11, 10, 09, 08.
-  assert.deepEqual(pedidos, ['2026-02-11#1', '2026-02-10#1', '2026-02-09#1', '2026-02-08#1']);
+  // Para no primeiro dia do DJEN que casa: a ambígua e a ausente não fazem recuar mais.
+  assert.deepEqual(pedidos, ['2026-02-11#1']);
+});
+
+test('decisão: recua o DJEN até o dia que casa (09/12/2026 veio de 04/12: 07/12 vazio, 08/12 feriado)', { skip: semFts5 || false }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jur-stj-comp-'));
+  const db = da.abrirIndice(path.join(dir, 'i.sqlite'));
+  da.ingerirDia(db, { dia: '20261209', metadados: [{ ...meta(9001, 'DECISÃO', 'REsp 2829272', '202402827210'), dataPublicacao: '2026-12-09' }], textos: [] });
+  const pedidos = [];
+  const fetchFn = async (url) => {
+    const dia = new URL(url).searchParams.get('dataDisponibilizacaoInicio');
+    pedidos.push(dia);
+    const items = dia === '2026-12-04' ? [djenItem(7, 'DESPACHO / DECISÃO', 'REsp 2829272/SP (2024/0282721-0)', 'DECISÃO \n Nego provimento.')] : [];
+    return resp({ tipo: 'application/json', corpo: { items } });
+  };
+  const rel = await comp.complementarDecisoes(db, { fetchFn, pausaMs: 0 });
+  assert.equal(rel.preenchidos, 1);
+  assert.deepEqual(pedidos, ['2026-12-08', '2026-12-07', '2026-12-06', '2026-12-05', '2026-12-04']);
+});
+
+test('trava: uma rodada de complemento por índice; pid morto não trava', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jur-stj-trava-'));
+  const arq = path.join(dir, 'i.sqlite');
+  const a = comp.adquirirTrava(arq);
+  assert.equal(a.ok, true);
+  fs.writeFileSync(`${arq}.complemento.lock`, String(process.ppid)); // outro processo vivo
+  const b = comp.adquirirTrava(arq);
+  assert.deepEqual({ ok: b.ok, pid: b.pid }, { ok: false, pid: process.ppid });
+  fs.writeFileSync(`${arq}.complemento.lock`, '999999999'); // pid que não existe
+  const c = comp.adquirirTrava(arq);
+  assert.equal(c.ok, true);
+  c.soltar();
+  assert.equal(fs.existsSync(`${arq}.complemento.lock`), false);
 });
 
 test('candidatos usam o índice parcial dos documentos sem texto (sem varrer a tabela)', { skip: semFts5 || false }, () => {

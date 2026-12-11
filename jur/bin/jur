@@ -4264,7 +4264,7 @@ program
   .option('--complementar-desde <AAAA-MM-DD>', 'Com --complementar: desde esta data de publicacao (padrao 2026-01-01)')
   .option('--complementar-ate <AAAA-MM-DD>', 'Com --complementar: ate esta data de publicacao')
   .option('--complementar-limite <n>', 'Com --complementar: no maximo N acordaos nesta rodada')
-  .option('--complementar-paralelo <n>', 'Com --complementar: sessoes simultaneas no STJ (padrao 2)')
+  .option('--complementar-intervalo <ms>', 'Com --complementar: intervalo entre pedidos ao STJ (padrao 4300; o STJ limita ~15 por minuto)')
   .option('--estatisticas', 'Mostra o que o indice local tem (periodo, totais, ultima sincronizacao)')
   .option('--indice <arquivo>', 'Arquivo SQLite do indice (default: $JUR_STJ_INDICE ou ~/.local/share/jur/stj-dados-abertos.sqlite)')
   .action(async (opts) => {

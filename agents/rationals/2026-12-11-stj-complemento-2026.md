@@ -57,3 +57,21 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
 - 2021–2025 têm lacunas menores (5–7% sem texto); a mesma recuperação vale para eles, se o DJEN
   cobrir esses anos (não medido).
 - Espelho S2 de 29/02/2024 continua JSON inválido na fonte (erro em toda sincronização).
+
+## Primeira rodada no h2 e correções (1.7.1)
+
+- **Limite do STJ.** No h2 a rodada parou depois de 8 acórdãos: 5 respostas 429 seguidas. O
+  julgamento eletrônico limita ~15 pedidos por minuto por IP (o 16º, em 3 s, leva 429 com
+  `Retry-After: 60`) e a penalidade termina no tempo informado. Não é o desafio do Cloudflare.
+  O teste local anterior (6 acórdãos) ficou abaixo do limite e não mostrou isso.
+- **Uma sessão serve para todos.** O cookie e o Referer da página intermediária de um acórdão
+  liberam o PDF de qualquer outro. Sem o Referer: `Chamada inválida.`. Com isso fica 1 pedido
+  por acórdão. Decisão: série, um pedido a cada 4,3 s (~14 por minuto), 429 espera o
+  `Retry-After`; ~20 mil acórdãos por dia, ~1 semana para 2026. Teste real: 20 de 20, 86 s, sem 429.
+- **Recuo do DJEN.** 09/12/2026 ficou 0 de 1.402 porque a disponibilização foi 04/12: 07/12
+  saiu vazio no DJEN e 08/12 é o Dia da Justiça. O recuo passou de 4 para até 10 dias, parando
+  no primeiro dia que casa (uma publicação vem de uma disponibilização). Também o DJEN de
+  11/08/2026 vem vazio.
+- **Trava.** A recuperação leva dias e cruza as sincronizações das 06:00. As duas disputariam
+  o limite do STJ e a escrita no SQLite. Por isso há uma rodada de complemento por índice (arquivo
+  com pid), e o diário pula enquanto ela roda. Há também `busy_timeout` de 5 min.

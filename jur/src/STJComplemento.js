@@ -112,34 +112,80 @@ class Bloqueio extends Error {}
 function urlMediado({ seq, registro, dataPublicacao }) {
   return `${STJ_JULGAMENTO}/mediado/?documento_tipo=integra&documento_sequencial=${seq}&registro_numero=${registro}&peticao_numero=-1&publicacao_data=${compacta(dataPublicacao)}&formato=PDF`;
 }
+function urlDocumento({ seq, registro, dataPublicacao }) {
+  return `${STJ_JULGAMENTO}/?documento_tipo=integra&documento_sequencial=${seq}&registro_numero=${registro}&publicacao_data=${compacta(dataPublicacao)}`;
+}
 
 function cookiesDe(resp) {
   const lista = typeof resp.headers.getSetCookie === 'function' ? resp.headers.getSetCookie() : [resp.headers.get('set-cookie')].filter(Boolean);
   return lista.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
 }
 
-// Baixa o PDF da íntegra. Devolve o Buffer, ou null quando o STJ não tem o documento nesse
-// endereço (redirect ou "Chamada inválida"). Lança Bloqueio em 403/429/desafio do Cloudflare.
-async function baixarPdfAcordao(doc, { fetchFn = fetch } = {}) {
-  const mediado = urlMediado(doc);
-  const r1 = await fetchFn(mediado, { headers: { 'user-agent': UA }, redirect: 'manual' });
-  if ([403, 429, 503].includes(r1.status) || r1.headers.get('cf-mitigated')) throw new Bloqueio(`HTTP ${r1.status} na página do documento`);
-  const pagina = await r1.text();
-  const src = (pagina.match(/src='([^']*\/documento\/\?[^']*)'/) || [])[1];
-  if (!src) return null;
-  const r2 = await fetchFn(src.replace(/&amp;/g, '&'), { headers: { 'user-agent': UA, cookie: cookiesDe(r1), referer: mediado }, redirect: 'manual' });
-  if ([403, 429, 503].includes(r2.status) || r2.headers.get('cf-mitigated')) throw new Bloqueio(`HTTP ${r2.status} no PDF`);
-  if (r2.status !== 200 || !/pdf/i.test(r2.headers.get('content-type') || '')) return null;
-  const buf = Buffer.from(await r2.arrayBuffer());
-  return buf.length > 1000 ? buf : null;
+const ehPdf = (r) => r.status === 200 && /pdf/i.test(r.headers.get('content-type') || '');
+const descartar = async (r) => { try { await r.arrayBuffer(); } catch { /* corpo já lido */ } };
+
+// Cliente do julgamento eletrônico, medido no h2 em 11/12/2026:
+//   - LIMITE de ~15 pedidos por minuto por IP: o 16º responde 429 com Retry-After (até 60 s).
+//     Um pedido a cada `intervaloMs` (padrão 4,3 s, ~14 por minuto), em série. 429 espera o
+//     Retry-After e repete o mesmo pedido.
+//   - UMA sessão serve para o PDF de qualquer documento: o cookie da página intermediária
+//     ("mediado") de um documento mais o Referer dela. Sem o Referer: "Chamada inválida.".
+//     Assim é 1 pedido por acórdão. Resposta que não é PDF renova a sessão pelo próprio
+//     documento e tenta uma vez; de novo sem PDF, o documento não está lá.
+function clienteStj({ fetchFn = fetch, intervaloMs = 4300, dormirFn = dormir, agora = Date.now, max429 = 5 } = {}) {
+  let proximo = 0;
+  let sessao = null;
+  async function pedir(url, headers = {}) {
+    for (let t = 0; ; t++) {
+      const espera = proximo - agora();
+      if (espera > 0) await dormirFn(espera);
+      proximo = agora() + intervaloMs;
+      const r = await fetchFn(url, { headers: { 'user-agent': UA, ...headers }, redirect: 'manual' });
+      if (r.status === 429 && t < max429) {
+        await descartar(r);
+        const s = Number(r.headers.get('retry-after'));
+        await dormirFn(((Number.isFinite(s) && s > 0 ? s : 60) + 1) * 1000);
+        continue;
+      }
+      if ([403, 429, 503].includes(r.status) || r.headers.get('cf-mitigated')) {
+        await descartar(r);
+        throw new Bloqueio(`HTTP ${r.status}${r.headers.get('cf-mitigated') ? ' (desafio do Cloudflare)' : ''}`);
+      }
+      return r;
+    }
+  }
+  async function abrir(doc) {
+    const mediado = urlMediado(doc);
+    const r = await pedir(mediado);
+    const src = ((await r.text()).match(/src='([^']*\/documento\/\?[^']*)'/) || [])[1];
+    sessao = { cookie: cookiesDe(r), referer: mediado };
+    return src ? src.replace(/&amp;/g, '&') : null;
+  }
+  // Buffer do PDF, ou null quando o STJ não tem o documento nesse endereço.
+  async function pdf(doc) {
+    let r = null;
+    if (sessao) {
+      r = await pedir(urlDocumento(doc), sessao);
+      if (!ehPdf(r)) { await descartar(r); r = null; }
+    }
+    if (!r) {
+      const src = await abrir(doc);
+      if (!src) return null;
+      r = await pedir(src, sessao);
+      if (!ehPdf(r)) { await descartar(r); return null; }
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length > 1000 ? buf : null;
+  }
+  return { pdf };
 }
 
-// Preenche os acórdãos sem texto, do mais recente para o mais antigo. `paralelo` sessões
-// independentes; para depois de `maxBloqueios` bloqueios seguidos (não insiste num host que
-// começou a recusar).
+// Preenche os acórdãos sem texto, do mais recente para o mais antigo, em série no ritmo do
+// limite do STJ. Para depois de `maxBloqueios` bloqueios seguidos (403, desafio, 429 que não
+// passa): não insiste num host que começou a recusar.
 async function complementarAcordaos(db, {
-  desde = da.DESDE, ate = null, limite = Infinity, paralelo = 2, pausaMs = 500, maxBloqueios = 5,
-  fetchFn, extrairTexto = textoDoPdf, log = () => {},
+  desde = da.DESDE, ate = null, limite = Infinity, intervaloMs = 4300, maxBloqueios = 3,
+  fetchFn, dormirFn, extrairTexto = textoDoPdf, log = () => {},
 } = {}) {
   prepararSchema(db);
   const alvo = db.prepare(`SELECT seq, registro, data_publicacao FROM documentos INDEXED BY ix_doc_sem_texto
@@ -147,32 +193,27 @@ async function complementarAcordaos(db, {
       ORDER BY data_publicacao DESC, seq DESC`).all(desde, ate || '9999-12-31');
   const fila = alvo.slice(0, Number.isFinite(limite) ? limite : undefined);
   const rel = { candidatos: alvo.length, tentados: 0, preenchidos: 0, semDocumento: 0, falhas: 0, interrompido: null };
+  const stj = clienteStj({ intervaloMs, ...(fetchFn ? { fetchFn } : {}), ...(dormirFn ? { dormirFn } : {}) });
   let bloqueiosSeguidos = 0;
-  let i = 0;
-  const trabalhador = async () => {
-    while (!rel.interrompido && i < fila.length) {
-      const d = fila[i++];
-      rel.tentados++;
-      try {
-        const pdf = await baixarPdfAcordao({ seq: d.seq, registro: d.registro, dataPublicacao: d.data_publicacao }, fetchFn ? { fetchFn } : {});
-        bloqueiosSeguidos = 0;
-        if (!pdf) { rel.semDocumento++; continue; }
-        const texto = limparTextoPdf(await extrairTexto(pdf));
-        if (!texto) { rel.semDocumento++; continue; }
-        if (gravarTexto(db, d.seq, { texto, fonte: FONTE_ACORDAO, url: urlMediado({ seq: d.seq, registro: d.registro, dataPublicacao: d.data_publicacao }) })) rel.preenchidos++;
-      } catch (e) {
-        if (e.code === 'SEM_PDFTOTEXT') { rel.interrompido = e.message; break; }
-        if (e instanceof Bloqueio) {
-          if (++bloqueiosSeguidos >= maxBloqueios) rel.interrompido = `o STJ recusou ${bloqueiosSeguidos} pedidos seguidos (${e.message}); rodada interrompida`;
-        } else {
-          rel.falhas++;
-        }
+  for (const d of fila) {
+    rel.tentados++;
+    const doc = { seq: d.seq, registro: d.registro, dataPublicacao: d.data_publicacao };
+    try {
+      const pdf = await stj.pdf(doc);
+      bloqueiosSeguidos = 0;
+      const texto = pdf ? limparTextoPdf(await extrairTexto(pdf)) : '';
+      if (!texto) rel.semDocumento++;
+      else if (gravarTexto(db, d.seq, { texto, fonte: FONTE_ACORDAO, url: urlMediado(doc) })) rel.preenchidos++;
+    } catch (e) {
+      if (e.code === 'SEM_PDFTOTEXT') { rel.interrompido = e.message; break; }
+      if (!(e instanceof Bloqueio)) { rel.falhas++; continue; }
+      if (++bloqueiosSeguidos >= maxBloqueios) {
+        rel.interrompido = `o STJ recusou ${bloqueiosSeguidos} pedidos seguidos (${e.message}); rodada interrompida`;
+        break;
       }
-      if (rel.tentados % 200 === 0) log(`acórdãos: ${rel.tentados}/${fila.length} tentados, ${rel.preenchidos} preenchidos`);
-      if (pausaMs) await dormir(pausaMs);
     }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, paralelo) }, trabalhador));
+    if (rel.tentados % 200 === 0) log(`acórdãos: ${rel.tentados}/${fila.length} tentados, ${rel.preenchidos} preenchidos`);
+  }
   return rel;
 }
 
@@ -220,11 +261,14 @@ const menosDias = (iso, n) => {
   return d.toISOString().slice(0, 10);
 };
 
-// Para cada dia de publicação com decisões sem texto: lê o DJEN do dia útil anterior (recuando até
-// 4 dias corridos por fim de semana e feriado) e casa pelo registro. Registro com mais de uma
-// decisão no dia, em número diferente do metadado, fica sem texto (ambíguo, contado).
+// Para cada dia de publicação com decisões sem texto: lê o DJEN do dia útil anterior e casa pelo
+// registro. Recua dia a dia (até `recuoMax` dias corridos) e para no primeiro dia do DJEN que
+// casa alguma decisão: a publicação de um dia vem de UMA disponibilização. Medido: 09/12/2026
+// (quarta) veio do DJEN de 04/12 (sexta), porque 07/12 saiu vazio e 08/12 é o Dia da Justiça.
+// Registro com mais de uma decisão no dia, em número diferente do metadado, fica sem texto
+// (ambíguo, contado).
 async function complementarDecisoes(db, {
-  desde = da.DESDE, ate = null, limiteDias = Infinity, fetchFn, pausaMs = 300, log = () => {},
+  desde = da.DESDE, ate = null, limiteDias = Infinity, recuoMax = 10, fetchFn, pausaMs = 300, log = () => {},
 } = {}) {
   prepararSchema(db);
   const dias = db.prepare(`SELECT data_publicacao d, count(*) n FROM documentos INDEXED BY ix_doc_sem_texto
@@ -245,16 +289,19 @@ async function complementarDecisoes(db, {
     for (const p of pend) porReg.set(p.registro, [...(porReg.get(p.registro) || []), p.seq]);
     let preenchidos = 0;
     try {
-      for (let volta = 1; volta <= 4 && porReg.size; volta++) {
+      for (let volta = 1; volta <= recuoMax && porReg.size; volta++) {
         const djen = await doDjen(menosDias(d, volta));
+        let casados = 0;
         for (const [reg, seqs] of [...porReg]) {
           const pubs = djen.get(reg);
           if (!pubs) continue;
           porReg.delete(reg);
+          casados += seqs.length;
           if (pubs.length !== seqs.length) { rel.ambiguos += seqs.length; continue; }
           const ordem = [...pubs].sort((a, b) => a.id - b.id);
           seqs.forEach((seq, k) => { if (gravarTexto(db, seq, { texto: ordem[k].texto, fonte: FONTE_DECISAO, url: ordem[k].link })) preenchidos++; });
         }
+        if (casados) break;
       }
     } catch (e) {
       rel.erros.push(`djen ${d}: ${e.message}`);
@@ -268,7 +315,24 @@ async function complementarDecisoes(db, {
   return rel;
 }
 
+// ---------------------------------------------------------------- trava
+
+// Uma rodada de complemento por índice: a recuperação longa (dias) e a sincronização diária não
+// disputam o limite do STJ nem a escrita no SQLite. Trava = arquivo com o pid; pid morto não trava.
+function adquirirTrava(arquivoIndice) {
+  const trava = `${arquivoIndice}.complemento.lock`;
+  try {
+    const pid = Number(fs.readFileSync(trava, 'utf8'));
+    if (pid && pid !== process.pid) {
+      try { process.kill(pid, 0); return { ok: false, pid }; } catch { /* pid morto: trava velha */ }
+    }
+  } catch { /* sem trava */ }
+  fs.writeFileSync(trava, String(process.pid));
+  return { ok: true, soltar: () => { try { if (Number(fs.readFileSync(trava, 'utf8')) === process.pid) fs.rmSync(trava); } catch { /* já saiu */ } } };
+}
+
 module.exports = {
+  adquirirTrava,
   FONTE_ACORDAO, FONTE_DECISAO, limparTextoPdf, textoDoPdf, registroDoTexto, prepararSchema, gravarTexto,
-  baixarPdfAcordao, complementarAcordaos, decisoesDjenDoDia, complementarDecisoes, urlMediado,
+  clienteStj, complementarAcordaos, decisoesDjenDoDia, complementarDecisoes, urlMediado,
 };
