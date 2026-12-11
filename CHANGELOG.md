@@ -11,6 +11,35 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.6.2 — 11/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 10/12/2026. O portal do TJPE **voltou** do 503
+da 1.6.1 — e com ele apareceu outra falha, também do lado do tribunal, que o crawler lia
+errado. Sem mudança de contrato da API.
+
+- **TJPE — página inteira em HTTP 500 é a busca caída, não 100 documentos ilegíveis.**
+  Medido em 11/12/2026: a aplicação está de pé (`/`, `/api/v1/relatores` e
+  `/api/v1/classes` em 200 com dados), mas `/api/v1/jurisprudencias` responde HTTP 500
+  `Erro ao processar a consulta.` em `text/plain` para **qualquer** consulta, inclusive sem
+  filtro nenhum, 3/3 — caiu o índice de busca. O `content-type: text/plain` é o que separa
+  este caso do 503: quem responde é a aplicação JHipster, não a página HTML do roteador.
+  A bissecção do "documento envenenado" (ressalva 8) supõe que o 500 é de um registro, e
+  por isso lia os 100 documentos da página como "100 ilegíveis", devolvendo
+  `success:true, count:0` — zero silencioso com cara de acervo vazio. Agora, quando os
+  `size` documentos da página falham **todos, um por um**, o crawler sobe `TJPE fora do ar:
+  a busca … respondeu HTTP 500 nos N documentos da página …`, que o Kaizen classifica como
+  `portal_fora` e a sentinela retenta. Registro envenenado derruba a página que o contém,
+  não cada documento lido individualmente: é essa a distinção, e ela é medível.
+- **TJPE — o Navigator não mudou.** "O 500 sobe cru e na primeira tentativa" segue sendo
+  contrato de que a bissecção depende (`size=200`, busca sem `tipoSentenca.in`, documento
+  ilegível). Quem decide se um 500 é queda é o Crawler, **depois** de bisectar e com a
+  evidência na mão; `quedaDoTribunal` está intacto. O fim do acervo continua fora dessa
+  regra: acervo vazio é leitura bem-sucedida, não falha.
+
+A busca do TJPE seguia fora do ar pelo lado do tribunal no fecho desta versão — não há
+conserto nosso para isso; o que esta versão entrega é a falha com nome, em vez do zero
+silencioso.
+
 ## 1.6.1 — 10/12/2026
 
 Rodada do agente-fixer sobre as falhas da sentinela de 10/12/2026. Não foi mudança de tela:
