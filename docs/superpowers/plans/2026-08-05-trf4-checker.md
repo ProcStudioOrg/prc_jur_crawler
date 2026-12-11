@@ -149,8 +149,8 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_trf4/_search';
-const DATAJUD_KEY = process.env.DATAJUD_API_KEY ||
-  'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
+// Chave pública do CNJ: hoje vem de src/datajudKey.js (DATAJUD_API_KEY, renovação
+// automática pela wiki num 401, ou a padrão). A chave que este plano fixava foi invalidada em 12/2026.
 
 /** Máximo de páginas varridas por consulta (10 cards/página). */
 const MAX_PAGINAS = 3;

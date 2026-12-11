@@ -2,6 +2,7 @@
 const https = require('node:https');
 const TJDFTNavigator = require('./TJDFTNavigator');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Checker do TJDFT: consulta por número de processo na base de jurisprudência,
@@ -24,7 +25,6 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_tjdft/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 const TJDFT_JUSTICA = 8;
 const TJDFT_TRIBUNAL = 7;
 
@@ -34,7 +34,8 @@ class TJDFTChecker {
       timeout: options.timeout ?? 60000,
       log: options.log ?? (() => {}),
     });
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.timeout = options.timeout ?? 60000;
   }
 
@@ -49,12 +50,12 @@ class TJDFTChecker {
 
   /** POST no DataJud. @private */
   _datajud(body) {
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const payload = JSON.stringify(body);
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${this.apiKey}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
         },
@@ -63,7 +64,7 @@ class TJDFTChecker {
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf-8');
-          if (res.statusCode !== 200) return reject(new Error(`DataJud HTTP ${res.statusCode}: ${text.slice(0, 180)}`));
+          if (res.statusCode !== 200) return reject(datajudKey.erroHttp(res.statusCode, text, 180));
           try { resolve(JSON.parse(text)); } catch (e) { reject(new Error(`DataJud JSON inválido: ${e.message}`)); }
         });
         res.on('error', reject);
@@ -72,7 +73,7 @@ class TJDFTChecker {
       req.on('error', reject);
       req.write(payload);
       req.end();
-    });
+    }), this.apiKey);
   }
 
   /** O processo existe na tramitação do TJDFT? Só desempate. */

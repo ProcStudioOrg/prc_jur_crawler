@@ -11,6 +11,14 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.2 — 11/12/2026
+
+- **Chave do DataJud.** O CNJ invalidou a chave pública que 11 checkers tinham fixa (STJ, TRF2,
+  TRF4, TRF6, TJAP, TJCE, TJDFT, TJMA, TJMG, TJRN, TJRR): todo `--datajud` voltava 401. A chave
+  agora mora em `jur/src/datajudKey.js`, com a nova chave como padrão; num 401 o processo busca
+  a chave atual na wiki do CNJ (uma busca por vez, no máximo a cada 10 min) e repete a consulta
+  uma vez. `DATAJUD_API_KEY` e a opção `apiKey` continuam valendo e desligam a renovação.
+
 ## 1.7.1 — 11/12/2026
 
 Correções do complemento de textos do STJ depois da primeira rodada no h2.

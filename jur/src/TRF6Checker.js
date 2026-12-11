@@ -2,6 +2,7 @@
 const https = require('node:https');
 const TRF6Navigator = require('./TRF6Navigator');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Checker do TRF6: consulta por número de processo e auditoria anti-alucinação.
@@ -44,10 +45,8 @@ const cnj = require('./cnj');
 /** Curinga que casa com a base inteira — ver comentário acima. */
 const QUERY_CURINGA = '*';
 
-/** DataJud: índice do TRF6 e chave pública do CNJ (pode ser rotacionada pelo CNJ). */
+/** DataJud: índice do TRF6. A chave pública do CNJ vem de datajudKey (renova sozinha no 401). */
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_trf6/_search';
-const DATAJUD_KEY = process.env.DATAJUD_API_KEY ||
-  'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 class TRF6Checker {
   constructor(options = {}) {
@@ -162,11 +161,11 @@ class TRF6Checker {
   consultarDataJud(numero) {
     const digits = String(numero ?? '').replace(/\D/g, '');
     const corpo = JSON.stringify({ size: 5, query: { match: { numeroProcesso: digits } } });
-    return new Promise((resolve) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${DATAJUD_KEY}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(corpo),
         },
@@ -174,8 +173,10 @@ class TRF6Checker {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
+          const texto = Buffer.concat(chunks).toString('utf-8');
+          if (res.statusCode === 401) return reject(datajudKey.erroHttp(401, texto));
           try {
-            const j = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+            const j = JSON.parse(texto);
             if (j.error) {
               const e = j.error;
               return resolve({
@@ -206,7 +207,7 @@ class TRF6Checker {
       req.on('error', (e) => resolve({ disponivel: false, erro: e.message }));
       req.write(corpo);
       req.end();
-    });
+    })).catch((e) => ({ disponivel: false, erro: e.message }));
   }
 
   /**

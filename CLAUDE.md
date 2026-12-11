@@ -66,6 +66,12 @@ npx playwright install chromium
 ./bin/jur <comando> --help
 ```
 
+Checkers que consultam o DataJud (CNJ) usam a chave pública de `jur/src/datajudKey.js`. Quando o
+CNJ rotaciona a chave (401 "api key has been invalidated"), o processo busca a atual em
+<https://datajud-wiki.cnj.jus.br/api-publica/acesso/> (no máximo uma vez a cada 10 min, só em
+memória) e repete a consulta uma vez. `DATAJUD_API_KEY` sobrescreve a chave e desliga essa
+renovação; a opção `apiKey` de um checker também.
+
 ## Versão Web: Rodar em container (com browser, API, MCP e interface)
 
 Ambiente fechado: Node 22, Chromium travado pelo `package-lock` e todas as dependências
