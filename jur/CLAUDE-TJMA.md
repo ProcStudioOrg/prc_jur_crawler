@@ -71,7 +71,8 @@ Confirmado ao vivo em 25/07/2026: o índice `api_publica_tjma` responde, cobre *
 e traz número, tribunal, grau, órgão julgador, classe, sistema (PJe) e movimentos.
 
 Documentação: <https://datajud-wiki.cnj.jus.br/api-publica/>.
-A chave pública do CNJ pode rodar — sobrescreva com `DATAJUD_API_KEY` quando isso acontecer.
+A chave pública do CNJ pode rodar: `src/datajudKey.js` busca a atual na wiki num 401 e repete a consulta;
+`DATAJUD_API_KEY` sobrescreve.
 
 ⚠️ **Limite que muda o que você pode afirmar:** o DataJud carrega **metadados apenas**.
 Ele responde *"este processo existe no TJMA?"* — que é a invariante anti-alucinação deste

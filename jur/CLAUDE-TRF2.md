@@ -224,7 +224,7 @@ TRF2?". Duas ressalvas: a chave pública que circulava até 2024 já não vale (
 está em `datajud-wiki.cnj.jus.br/api-publica/acesso`; e a API é instável (em 5 chamadas
 seguidas, 3 devolveram `search_phase_execution_exception` ou timeout). Por isso só é
 consultada com `--datajud`, e a falha dela nunca derruba a verificação principal.
-A chave pode ser sobrescrita por `DATAJUD_API_KEY`.
+A chave vem de `src/datajudKey.js` (renova sozinha num 401) e pode ser sobrescrita por `DATAJUD_API_KEY`.
 
 ## Ressalvas importantes
 

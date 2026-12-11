@@ -2,6 +2,7 @@
 const https = require('node:https');
 const TJCENavigator = require('./TJCENavigator');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Checker for TJCE: consulta por número de processo e auditoria dos resultados
@@ -29,7 +30,6 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_tjce/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 /** TJCE na numeração CNJ: Justiça Estadual (J=8), tribunal 06. */
 const TJCE_JUSTICA = 8;
@@ -37,7 +37,8 @@ const TJCE_TRIBUNAL = 6;
 
 class TJCEChecker {
   constructor(options = {}) {
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.timeout = options.timeout ?? 60000;
     this.log = options.log ?? (() => {});
     this.navigator = options.navigator ?? new TJCENavigator({
@@ -111,11 +112,11 @@ class TJCEChecker {
     const digitos = String(formatado || numero).replace(/\D/g, '');
     const body = JSON.stringify({ query: { match: { numeroProcesso: digitos } }, size: 5 });
 
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${this.apiKey}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(body),
         },
@@ -125,7 +126,7 @@ class TJCEChecker {
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf-8');
           if (res.statusCode !== 200) {
-            return reject(new Error(`DataJud HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+            return reject(datajudKey.erroHttp(res.statusCode, text, 200));
           }
           try {
             const json = JSON.parse(text);
@@ -153,7 +154,7 @@ class TJCEChecker {
       req.on('error', reject);
       req.write(body);
       req.end();
-    });
+    }), this.apiKey);
   }
 
   /**

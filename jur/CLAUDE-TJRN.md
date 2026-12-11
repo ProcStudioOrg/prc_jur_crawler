@@ -104,7 +104,8 @@ metadados** — sem ementa, sem inteiro teor, sem relator. Portanto:
 ## 5. DataJud — o que a base tem (medido em 06/08/2026)
 
 `POST https://api-publica.datajud.cnj.jus.br/api_publica_tjrn/_search` (chave pública do
-CNJ; sobrescreva com `DATAJUD_API_KEY` se rotacionar).
+CNJ via `src/datajudKey.js`: num 401 busca a chave atual na wiki do CNJ e repete;
+`DATAJUD_API_KEY` sobrescreve).
 Doc: https://datajud-wiki.cnj.jus.br/api-publica/
 
 | Métrica | Valor |
