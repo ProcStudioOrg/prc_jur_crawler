@@ -210,6 +210,21 @@ class TJPECrawler {
    *
    * A recuperação bisecta a página em fatias menores e pula só o offset ruim,
    * registrando quantos documentos se perderam — nunca em silêncio.
+   *
+   * 🔴 MAS A BISSECÇÃO TEM UM LIMITE, E ELE É O SINAL DE QUE A BUSCA CAIU.
+   * Registro envenenado derruba a PÁGINA que o contém, não cada documento lido
+   * um a um: é por isso que bisectar funciona. Quando os `size` documentos da
+   * página falham TODOS, um por um, o que está quebrado não é um registro — é o
+   * endpoint de busca. Nesse caso o crawler diz `TJPE fora do ar: …`
+   * (→ `portal_fora`) em vez de devolver página vazia.
+   *
+   * Medido em 11/12/2026 (falha 286 do FFD): `/api/v1/jurisprudencias` responde
+   * HTTP 500 `Erro ao processar a consulta.` em `text/plain` para QUALQUER
+   * consulta — inclusive sem nenhum filtro — 3/3, enquanto `/api/v1/relatores` e
+   * `/api/v1/classes` respondem 200 com dados. A aplicação está de pé; o índice
+   * de busca dela, não. Antes deste conserto a bissecção lia os 100 documentos
+   * da página como "100 documentos ilegíveis" e a busca saía
+   * `success:true, count:0` — zero silencioso com cara de acervo vazio.
    * @private
    */
   async _buscarPaginaTolerante(filtros, page, size) {
@@ -222,9 +237,11 @@ class TJPECrawler {
       const itens = [];
       let total = null;
       let perdidos = 0;
+      let lidos = 0;
       for (let i = 0; i < size; i++) {
         try {
           const r = await this.navigator.buscar(filtros, inicio + i, 1);
+          lidos++;
           if (total === null) total = r.total;
           if (!r.itens.length) break; // fim do acervo
           itens.push(...r.itens);
@@ -233,6 +250,21 @@ class TJPECrawler {
           perdidos++;
           this.log(`  AVISO: documento no offset ${inicio + i} e ilegivel (HTTP 500 do servidor) — pulado.`);
         }
+      }
+      // Nenhuma leitura passou e a página inteira falhou: não sobrou documento
+      // bom para a hipótese do "registro envenenado" explicar. `lidos === 0`
+      // também garante que o fim do acervo (que sai pelo `break`, com leitura
+      // bem-sucedida) nunca cai aqui.
+      if (lidos === 0 && perdidos === size) {
+        const fora = new Error(
+          `${TJPENavigator.FORA_DO_AR}: a busca /api/v1/jurisprudencias respondeu HTTP 500 ` +
+          `nos ${size} documentos da pagina ${page + 1}, lidos um por um ` +
+          '(erro do servidor do tribunal: registro ilegivel derruba a pagina que o contem, ' +
+          'nao todos os documentos individualmente — o que caiu e o indice de busca)'
+        );
+        fora.status = 500;
+        fora.portalFora = true;
+        throw fora;
       }
       this._perdidos = (this._perdidos || 0) + perdidos;
       return { itens, total: total ?? 0, saturado: (total ?? 0) >= TJPENavigator.TETO_RESULTADOS };

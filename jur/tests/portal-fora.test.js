@@ -736,6 +736,52 @@ test('TJPE: o documento ilegivel continua sendo bisectado, e a queda do portal s
   await assert.rejects(c2._buscarPaginaTolerante({}, 0, 3), /^Error: TJPE fora do ar/);
 });
 
+// TJPE, falha 286 do FFD: o 503 do roteador saiu do ar e deu lugar a um 500 da propria
+// aplicacao em TODA consulta de busca (`Erro ao processar a consulta.`, text/plain, 3/3,
+// inclusive sem filtro), enquanto /api/v1/relatores e /api/v1/classes seguem em 200. A
+// bissecao lia os 100 documentos da pagina como "100 ilegiveis" e a busca saia
+// success:true/count:0 — zero silencioso. Pagina inteira ilegivel, um por um, e o indice
+// de busca que caiu, e isso tem nome: portal_fora.
+test('TJPE: pagina inteira em HTTP 500, lida um por um, e queda da busca — nao 100 ilegiveis', async () => {
+  const navTudo500 = {
+    buscar: async () => {
+      throw Object.assign(new Error('HTTP 500 da API do TJPE (Erro ao processar a consulta.)'), { status: 500 });
+    },
+  };
+  const c = new TJPECrawler({ navigator: navTudo500, log: () => {}, pageSize: 3 });
+  await assert.rejects(
+    c._buscarPaginaTolerante({}, 0, 3),
+    (e) => {
+      assert.match(e.message, /^TJPE fora do ar: a busca \/api\/v1\/jurisprudencias respondeu HTTP 500 nos 3 documentos da pagina 1/);
+      assert.equal(e.portalFora, true, 'tem de chegar ao Kaizen como queda, nao como 500 cru');
+      assert.equal(e.status, 500);
+      return true;
+    },
+  );
+  assert.ok(!c._perdidos, 'queda da busca nao conta documento perdido: nao se perdeu nada, nao se leu nada');
+
+  // a classe tem de sair portal_fora, senao a sentinela vai procurar seletor quebrado
+  const { classificar } = require('../servidor/kaizen/classificar.js');
+  const erro = await c._buscarPaginaTolerante({}, 0, 3).then(() => null, (e) => e.message);
+  assert.equal(classificar({ erro }), 'portal_fora');
+});
+
+test('TJPE: fim do acervo com o ultimo registro ilegivel NAO e queda da busca', async () => {
+  // o que separa um caso do outro e ter lido algum documento: aqui o offset 0 responde
+  // 200 com acervo vazio (fim), e so o offset 1 esta ilegivel.
+  const navFim = {
+    buscar: async (filtros, page, size) => {
+      if (size > 1) throw Object.assign(new Error('HTTP 500 da API do TJPE (ilegivel)'), { status: 500 });
+      if (page === 1) throw Object.assign(new Error('HTTP 500 da API do TJPE (ilegivel)'), { status: 500 });
+      return { itens: [], total: 0, saturado: false };
+    },
+  };
+  const c = new TJPECrawler({ navigator: navFim, log: () => {}, pageSize: 3 });
+  const r = await c._buscarPaginaTolerante({}, 0, 3);
+  assert.deepEqual(r.itens, [], 'acervo vazio continua acervo vazio');
+  assert.equal(r.total, 0);
+});
+
 test('TJPE: resumoDaPaginaDeErro tira o CSS e a lista de causas possiveis', () => {
   const { resumoDaPaginaDeErro } = TJPENavigator;
   assert.equal(

@@ -145,6 +145,18 @@ quantos se perderam (`documentosIlegiveis` no resumo). É defeito da base, não 
 busca — mas **repasse o aviso**, porque o documento pulado não aparece no
 resultado.
 
+🔴 **A página INTEIRA ilegível não é isso — é a busca caída.** Registro
+envenenado derruba a página que o contém, não cada documento lido um a um. Se os
+`size` documentos da página falham todos, um por um, o que quebrou é o índice de
+busca, e o crawler diz `TJPE fora do ar: a busca … respondeu HTTP 500 nos N
+documentos da página …` (→ `portal_fora`), em vez de devolver página vazia.
+Medido em **11/12/2026**: `/api/v1/jurisprudencias` respondeu HTTP 500
+`Erro ao processar a consulta.` (`text/plain`, 3/3) para **qualquer** consulta,
+inclusive sem filtro nenhum, enquanto `/api/v1/relatores` e `/api/v1/classes`
+seguiam em 200 com dados — aplicação de pé, índice de busca não. Até a 1.6.1 isso
+saía como `success:true, count:0` com "100 documentos ilegíveis": zero silencioso
+com cara de acervo vazio.
+
 ### 9. ✅ Não há bloqueio nenhum — mas o TLS engana
 
 Sem captcha, sem Cloudflare, sem login, em nenhuma etapa (busca, ementa, inteiro
@@ -208,6 +220,13 @@ aplicação respondendo ao *nosso* pedido (`size=200`, busca textual sem
 bisecta a página e pula só o registro ruim. Chamar isso de "fora do ar" transformaria
 defeito conhecido da base em queda do tribunal e mataria a bissecção. 4xx também sobe
 cru, na primeira tentativa: é contrato.
+
+Quem decide se um 500 é queda é o **Crawler**, depois de bisectar, e por uma única
+evidência: a página inteira ilegível documento por documento (ressalva 8). O Navigator
+continua entregando todo 500 cru, na primeira tentativa — a regra acima não mudou.
+Em **11/12/2026** o 503 deste tópico deu lugar exatamente a esse caso: o roteador voltou,
+a aplicação respondia `/api/v1/relatores` e `/api/v1/classes` em 200, e só a busca saía
+HTTP 500 `Erro ao processar a consulta.` em `text/plain` para qualquer consulta.
 
 ---
 
