@@ -4258,6 +4258,13 @@ program
   .option('--refazer-dias <n>', 'Com --sync: baixa de novo os ultimos N dias de publicacao (o STJ completa textos depois)', '30')
   .option('--limite-dias <n>', 'Com --sync: no maximo N dias novos nesta rodada')
   .option('--sem-espelhos', 'Com --sync: nao baixa os espelhos de acordaos')
+  .option('--sem-complemento', 'Com --sync: nao completa os textos que o STJ publicou sem integra (PDF do julgamento eletronico e DJEN)')
+  .option('--complementar-dias <n>', 'Com --sync: completa os textos ausentes dos ultimos N dias', '45')
+  .option('--complementar', 'Completa os textos ausentes do indice: acordao pelo PDF do julgamento eletronico do STJ, decisao pelo DJEN')
+  .option('--complementar-desde <AAAA-MM-DD>', 'Com --complementar: desde esta data de publicacao (padrao 2026-01-01)')
+  .option('--complementar-ate <AAAA-MM-DD>', 'Com --complementar: ate esta data de publicacao')
+  .option('--complementar-limite <n>', 'Com --complementar: no maximo N acordaos nesta rodada')
+  .option('--complementar-paralelo <n>', 'Com --complementar: sessoes simultaneas no STJ (padrao 2)')
   .option('--estatisticas', 'Mostra o que o indice local tem (periodo, totais, ultima sincronizacao)')
   .option('--indice <arquivo>', 'Arquivo SQLite do indice (default: $JUR_STJ_INDICE ou ~/.local/share/jur/stj-dados-abertos.sqlite)')
   .action(async (opts) => {

@@ -36,10 +36,19 @@ Mapeamento: [`human-codegen/STJ/08-dados-abertos/00-mapeamento.md`](human-codege
 
 ### Ressalvas (repasse ao usuário)
 
-1. 🔴 **Lacuna de texto fev–set/2026.** O STJ publicou só os metadados nesse período (ex.: 13/02/2026,
-   0 de 2.900 acórdãos com texto). Esses documentos aparecem como ficha (`temInteiroTeor: false`);
-   acórdão do período é achado pela **ementa do espelho** (`fonte: dados-abertos/espelho`). A
-   saída avisa em `avisos[]`.
+1. 🟡 **Texto complementado em 2026.** Em muitos dias de 2026 o STJ publicou o metadado completo e
+   o zip de textos quase vazio (12/02/2026: 4.960 decisões, **um** texto no zip). O índice completa
+   esses documentos por duas fontes oficiais, e o resultado diz qual em `fonteTexto`:
+   - `julgamento-eletronico`: **acórdão** pelo PDF da íntegra em `processo.stj.jus.br` (ementa,
+     relatório e voto; o mesmo documento). `urlFonte` abre o PDF.
+   - `djen`: **decisão monocrática** pela publicação no DJEN do CNJ (texto inteiro da decisão).
+     O acórdão **não** vem do DJEN: lá sai só o dispositivo, sem ementa.
+   - `dados-abertos`: o texto do zip, como antes.
+   O que ainda não foi complementado aparece como ficha (`temInteiroTeor: false`) e, se for
+   acórdão, pela **ementa do espelho**; a saída avisa em `avisos[]`. A sincronização diária
+   completa os últimos 45 dias (`--complementar-dias`); a recuperação do passado é
+   `jur stj --complementar --complementar-desde AAAA-MM-DD` (precisa de `pdftotext`, que a
+   imagem tem). Ela para sozinha se o STJ começar a recusar (403/desafio).
 2. **Órgão deduzido.** Parte dos acórdãos diz só "acordam os Ministros da Turma". O órgão vem
    do espelho, quando há, ou é deduzido pelo órgão dominante do ministro no ano
    (`orgaoInferido: true`, com aviso). Confira antes de citar o órgão.

@@ -11,6 +11,25 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.0 — 11/12/2026
+
+STJ: o índice completa os textos que o STJ publicou sem íntegra nos dados abertos. Em 2026 só
+37% dos documentos tinham texto (93–98% em 2021–2025), porque o STJ publica muitos dias com o
+metadado completo e o zip quase vazio (12/02/2026: 4.960 decisões, um `.txt`).
+
+- **Acórdão pelo PDF do julgamento eletrônico do STJ** (`processo.stj.jus.br`, sem desafio do
+  Cloudflare), pedido pelo `SeqDocumento`, registro e data que o metadado já traz. Texto pelo
+  `pdftotext`; a imagem passa a ter `poppler-utils`.
+- **Decisão monocrática pela publicação no DJEN do CNJ** (API pública), casada pelo número de
+  registro no dia útil anterior. Teste real em 12/02/2026: 2.901 de 2.907 decisões.
+- Campo novo `fonteTexto` no resultado (`dados-abertos` | `julgamento-eletronico` | `djen`);
+  `urlFonte` aponta para a fonte do texto; `estatisticas.textoComplementado` conta por fonte.
+- `jur stj --sync` completa os últimos 45 dias (`--complementar-dias`, `--sem-complemento`);
+  `jur stj --complementar --complementar-desde AAAA-MM-DD` faz a recuperação do passado e para
+  sozinho se o STJ começar a recusar (403/desafio).
+- Índices parciais novos (`ix_doc_sem_texto`, `ix_doc_fonte`) e coluna `fonte_texto`, criados
+  na primeira abertura para escrita. No h2 o índice parcial leva alguns minutos para ser criado.
+
 ## 1.6.2 — 11/12/2026
 
 Rodada do agente-fixer sobre a sentinela de 10/12/2026. O portal do TJPE **voltou** do 503

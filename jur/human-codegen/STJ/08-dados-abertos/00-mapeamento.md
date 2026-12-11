@@ -45,6 +45,21 @@ Pela razão tamanho-do-zip ÷ tamanho-dos-metadados por mês (≈7 quando comple
 aparece depois em outro arquivo — não verificado se o STJ republica o próprio dia mais tarde (o 02/12 pode ser só atraso).
 A Pandex usa a mesma fonte: o documento 400853877 que ela devolveu está no zip de 29/09/2026.
 
+**Complemento (11/12/2026, `src/STJComplemento.js`).** Medido de novo: o STJ não republicou nenhum desses zips
+(12/02/2026 segue com 5 KB e um .txt para 4.960 decisões), e dias novos continuam saindo assim (09/12/2026: zip
+de 13 KB). Duas fontes oficiais cobrem o que falta:
+
+- **Acórdão — PDF da íntegra no julgamento eletrônico.** `processo.stj.jus.br/processo/julgamento/eletronico/documento/mediado/?documento_tipo=integra&documento_sequencial=<SeqDocumento>&registro_numero=<numeroRegistro>&peticao_numero=-1&publicacao_data=<AAAAMMDD>&formato=PDF`
+  devolve uma página com o `<iframe>` do PDF; o PDF só sai com o cookie de sessão dessa página (sem ele:
+  `Chamada inválida.`). Os três parâmetros estão no metadado. Host atrás do Cloudflare, mas **sem desafio**
+  (medido: 0,3 s a página, 0,5–7 s o PDF). Para decisão monocrática o mesmo endereço responde 302.
+  A Revista Eletrônica (`REJ.exe/ITA`) devolve PDF de 0 byte fora do browser.
+- **Decisão — DJEN do CNJ.** `comunicaapi.pje.jus.br/api/v1/comunicacao?siglaTribunal=STJ&dataDisponibilizacaoInicio=D&dataDisponibilizacaoFim=D&itensPorPagina=100&pagina=N`,
+  pública, sem chave. 12/02/2026: 14.427 comunicações em 145 páginas (pauta 5.792, acórdão 3.160, decisão
+  2.729…). A decisão do metadado com publicação no dia D foi disponibilizada no DJEN no dia útil anterior:
+  2.843 de 2.843 registros casados. No teste real, 2.901 de 2.907 decisões preenchidas (4 ambíguas,
+  2 ausentes), 137 s por dia. O acórdão no DJEN traz só o dispositivo (~900 caracteres, sem ementa).
+
 ### 2. Espelhos — `espelhos-de-acordaos-<orgao>` (10 conjuntos)
 - Corte Especial, 1ª a 3ª Seções e 1ª a 6ª Turmas. Um JSON por mês (`AAAAMMDD.json`, último dia do mês), de 05/2022 a **31/10/2026**.
 - O arquivo do mês traz os espelhos **produzidos** naquele mês, não os julgados naquele mês: `20260831.json` da 1ª Turma
