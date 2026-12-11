@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const da = require('./STJDadosAbertos');
+const comp = require('./STJComplemento');
 
 // Flags do SCON que não existem nos dados abertos: erro explícito em vez de ignorar em silêncio.
 const SO_NO_SCON = [
@@ -13,6 +14,26 @@ function deveUsarScon(opts) {
   if (opts.scon) return true;
   if (opts.temas || opts.listarNotas) return true; // precedentes qualificados: outro host, não bloqueado
   return false;
+}
+
+const diasAtras = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+
+// Acórdãos pelo PDF do STJ, decisões pelo DJEN. Erro de uma fonte não impede a outra.
+async function complementar(db, { desde, ate = null, limite = Infinity, paralelo = 2, log }) {
+  const erros = [];
+  let acordaos = null;
+  let decisoes = null;
+  try {
+    acordaos = await comp.complementarAcordaos(db, { desde, ate, limite, paralelo, log });
+    if (acordaos.interrompido) erros.push(`complemento de acórdãos: ${acordaos.interrompido}`);
+    log(`acórdãos: ${acordaos.preenchidos} preenchidos de ${acordaos.tentados} tentados (${acordaos.semDocumento} sem documento no STJ)`);
+  } catch (e) { erros.push(`complemento de acórdãos: ${e.message}`); }
+  try {
+    decisoes = await comp.complementarDecisoes(db, { desde, ate, log });
+    erros.push(...decisoes.erros);
+    log(`decisões: ${decisoes.preenchidos} preenchidas de ${decisoes.candidatos} (${decisoes.semPublicacao} sem publicação no DJEN, ${decisoes.ambiguos} ambíguas)`);
+  } catch (e) { erros.push(`complemento de decisões: ${e.message}`); }
+  return { desde, acordaos, decisoes, erros };
 }
 
 function escrever(jsonMode, obj) {
@@ -37,6 +58,31 @@ async function executar(opts, { log, jsonMode }) {
       limiteDias: opts.limiteDias ? parseInt(opts.limiteDias, 10) : Infinity,
       log,
     });
+    // Dias recentes que o STJ publicou sem texto: completa pelo PDF do julgamento eletrônico e pelo DJEN.
+    if (!opts.semComplemento) {
+      const dias = parseInt(opts.complementarDias ?? 45, 10);
+      rel.complemento = await complementar(db, { desde: diasAtras(dias), log });
+      for (const e of rel.complemento.erros) rel.erros.push(e);
+    }
+    const stats = da.estatisticas(db);
+    db.close();
+    escrever(jsonMode, { success: rel.erros.length === 0, indice: arquivo, ...rel, estatisticas: stats });
+    return rel.erros.length ? 1 : 0;
+  }
+
+  // Carga de recuperação: todos os documentos sem texto desde --desde (padrão: 2026).
+  if (opts.complementar) {
+    const db = da.abrirIndice(arquivo);
+    const desde = opts.complementarDesde || '2026-01-01';
+    log(`Complementando textos ausentes desde ${desde} no índice ${arquivo}...`);
+    const rel = await complementar(db, {
+      desde,
+      ate: opts.complementarAte || null,
+      limite: opts.complementarLimite ? parseInt(opts.complementarLimite, 10) : Infinity,
+      paralelo: opts.complementarParalelo ? parseInt(opts.complementarParalelo, 10) : 2,
+      log,
+    });
+    rel.orgaosInferidos = da.inferirOrgaos(db);
     const stats = da.estatisticas(db);
     db.close();
     escrever(jsonMode, { success: rel.erros.length === 0, indice: arquivo, ...rel, estatisticas: stats });

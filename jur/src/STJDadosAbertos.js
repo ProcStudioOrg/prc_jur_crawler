@@ -255,6 +255,15 @@ function abrirIndice(arquivo = caminhoIndice(), { somenteLeitura = false } = {})
       registros INTEGER, com_texto INTEGER, ingerido_em TEXT
     );
   `);
+  // Texto complementado fora do zip (STJComplemento.js): 'julgamento-eletronico' | 'djen'; null = zip.
+  const cols = db.prepare('PRAGMA table_info(documentos)').all().map((c) => c.name);
+  if (!cols.includes('fonte_texto')) db.exec('ALTER TABLE documentos ADD COLUMN fonte_texto TEXT');
+  db.exec(`
+    -- Parciais: o complemento procura só os sem texto, e a estatística conta só os complementados.
+    -- Sem elas, cada consulta leria a tabela de ~50 GB inteira.
+    CREATE INDEX IF NOT EXISTS ix_doc_sem_texto ON documentos(tipo, data_publicacao) WHERE tem_texto = 0;
+    CREATE INDEX IF NOT EXISTS ix_doc_fonte ON documentos(fonte_texto) WHERE fonte_texto IS NOT NULL;
+  `);
   return db;
 }
 
@@ -340,11 +349,12 @@ function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
   const delFts = db.prepare('DELETE FROM fts_documentos WHERE rowid = ?');
   const ins = db.prepare(`INSERT INTO documentos (seq, tipo, identificacao, classe, numero, recurso, registro, ministro, ministro_chave, orgao,
       data_publicacao, data_julgamento, data_recebimento, data_distribuicao, teor, descricao_monocratica, assuntos,
-      tem_texto, ementa, texto, dia, url_metadados, url_textos)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+      tem_texto, ementa, texto, dia, url_metadados, url_textos, fonte_texto)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const insFts = db.prepare('INSERT INTO fts_documentos (rowid, ementa, texto) VALUES (?,?,?)');
   // Texto que já estava indexado não se perde se a republicação vier sem ele.
-  const antigo = db.prepare('SELECT tem_texto, ementa, texto, orgao, data_julgamento FROM documentos WHERE seq = ?');
+  // O texto complementado (DJEN, julgamento eletrônico) fica com a fonte e o link dele.
+  const antigo = db.prepare('SELECT tem_texto, ementa, texto, orgao, data_julgamento, fonte_texto, url_textos FROM documentos WHERE seq = ?');
   let comTexto = 0;
   let pulados = 0;
   db.exec('BEGIN');
@@ -368,7 +378,8 @@ function ingerirDia(db, { dia, metadados, textos, urlMetadados, urlTextos }) {
         m.numeroRegistro || null, n.ministro, n.ministro ? chaveNome(n.ministro) : null, orgao,
         n.dataPublicacao, julg, n.dataRecebimento, n.dataDistribuicao,
         m.teor || null, m.descricaoMonocratica || null, m.assuntos || null,
-        temTexto, ementa, texto, dia, urlMetadados || null, urlTextos || null);
+        temTexto, ementa, texto, dia, urlMetadados || null,
+        prev?.fonte_texto && prev.texto ? prev.url_textos : (urlTextos || null), bruto ? null : (prev?.fonte_texto || null));
       insFts.run(seq, ementa || '', texto || '');
     }
     db.exec('COMMIT');
@@ -560,6 +571,8 @@ function montarDocumento(r, esp) {
     ementa,
     fonteEmenta: r.ementa ? 'integra' : (esp?.ementa ? 'espelho' : null),
     temInteiroTeor: !!r.tem_texto,
+    // Onde está o texto: zip dos dados abertos, PDF do julgamento eletrônico (acórdão) ou DJEN (decisão).
+    fonteTexto: r.tem_texto ? (r.fonte_texto || 'dados-abertos') : null,
     semEmenta: !ementa,
     trecho: ementa ? null : trechoInicial(r.texto),
     referenciasLegislativas: esp?.referencias || null,
@@ -672,7 +685,9 @@ function buscar(db, query, filtros = {}, { maxResults = 50 } = {}) {
     if (semData) avisos.push(`${semData} documento(s) sem data de julgamento no texto (quase toda decisão monocrática): o recorte -di/-df usou a data de PUBLICAÇÃO deles.`);
   }
   const semTexto = resultados.filter((r) => r.fonte === 'dados-abertos' && !r.temInteiroTeor).length;
-  if (semTexto) avisos.push(`${semTexto} resultado(s) só com a ficha (processo, ministro, resultado): o STJ não publicou o texto nos dados abertos (lacuna de fev–set/2026).`);
+  const complementados = resultados.filter((r) => r.fonteTexto === 'djen' || r.fonteTexto === 'julgamento-eletronico').length;
+  if (complementados) avisos.push(`${complementados} resultado(s) com texto de fora dos dados abertos (o STJ publicou o dia sem íntegra): acórdão pelo PDF do julgamento eletrônico do STJ, decisão pela publicação no DJEN. Veja fonteTexto e urlFonte.`);
+  if (semTexto) avisos.push(`${semTexto} resultado(s) só com a ficha (processo, ministro, resultado): o STJ não publicou o texto nos dados abertos e ele ainda não foi complementado pelo julgamento eletrônico (acórdão) ou pelo DJEN (decisão).`);
   const inferidos = resultados.filter((r) => r.orgaoInferido).length;
   if (inferidos) avisos.push(`${inferidos} resultado(s) com órgão DEDUZIDO (o texto diz só "Ministros da Turma"; deduzido pelo ministro e ano). Confira antes de citar o órgão.`);
   resultados.totalResults = total + totalEspelhos;
@@ -759,7 +774,15 @@ function estatisticas(db) {
     publicacaoAte: BR(g('SELECT max(data_publicacao) v FROM documentos').v),
     ultimoEspelho: BR(g('SELECT max(data_julgamento) v FROM espelhos').v),
     ultimaSincronizacao: g('SELECT max(ingerido_em) v FROM arquivos').v,
+    textoComplementado: complementados(db),
   };
+}
+
+// Textos que vieram de fora do zip, por fonte. Índice antigo (sem a coluna): {}.
+function complementados(db) {
+  try {
+    return Object.fromEntries(db.prepare('SELECT fonte_texto f, count(*) n FROM documentos WHERE fonte_texto IS NOT NULL GROUP BY 1').all().map((r) => [r.f, r.n]));
+  } catch { return {}; }
 }
 
 module.exports = {
