@@ -218,6 +218,7 @@ function abrirIndice(arquivo = caminhoIndice(), { somenteLeitura = false } = {})
   }
   if (somenteLeitura) return db;
   db.exec(`
+    PRAGMA busy_timeout = 300000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
     CREATE TABLE IF NOT EXISTS documentos (

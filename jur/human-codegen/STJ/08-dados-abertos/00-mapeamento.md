@@ -54,10 +54,15 @@ de 13 KB). Duas fontes oficiais cobrem o que falta:
   `Chamada inválida.`). Os três parâmetros estão no metadado. Host atrás do Cloudflare, mas **sem desafio**
   (medido: 0,3 s a página, 0,5–7 s o PDF). Para decisão monocrática o mesmo endereço responde 302.
   A Revista Eletrônica (`REJ.exe/ITA`) devolve PDF de 0 byte fora do browser.
+  **Limite (medido no h2):** o 16º pedido em ~3 s responde 429 com `Retry-After: 60`; a penalidade acaba
+  no tempo dito. **Uma sessão serve para qualquer documento:** o PDF de outro acórdão sai com o cookie e o
+  Referer da página intermediária do primeiro (sem o Referer: `Chamada inválida.`), então é 1 pedido por
+  acórdão. A 4,3 s por pedido, 20 de 20 sem 429.
 - **Decisão — DJEN do CNJ.** `comunicaapi.pje.jus.br/api/v1/comunicacao?siglaTribunal=STJ&dataDisponibilizacaoInicio=D&dataDisponibilizacaoFim=D&itensPorPagina=100&pagina=N`,
   pública, sem chave. 12/02/2026: 14.427 comunicações em 145 páginas (pauta 5.792, acórdão 3.160, decisão
   2.729…). A decisão do metadado com publicação no dia D foi disponibilizada no DJEN no dia útil anterior:
-  2.843 de 2.843 registros casados. No teste real, 2.901 de 2.907 decisões preenchidas (4 ambíguas,
+  2.843 de 2.843 registros casados. Nem sempre é o dia anterior: a publicação de 09/12/2026 (quarta)
+  veio do DJEN de 04/12 (sexta), porque 07/12 saiu vazio e 08/12 é o Dia da Justiça (1.388 de 1.388). No teste real, 2.901 de 2.907 decisões preenchidas (4 ambíguas,
   2 ausentes), 137 s por dia. O acórdão no DJEN traz só o dispositivo (~900 caracteres, sem ementa).
 
 ### 2. Espelhos — `espelhos-de-acordaos-<orgao>` (10 conjuntos)

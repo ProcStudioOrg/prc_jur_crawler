@@ -48,7 +48,10 @@ Mapeamento: [`human-codegen/STJ/08-dados-abertos/00-mapeamento.md`](human-codege
    acórdão, pela **ementa do espelho**; a saída avisa em `avisos[]`. A sincronização diária
    completa os últimos 45 dias (`--complementar-dias`); a recuperação do passado é
    `jur stj --complementar --complementar-desde AAAA-MM-DD` (precisa de `pdftotext`, que a
-   imagem tem). Ela para sozinha se o STJ começar a recusar (403/desafio).
+   imagem tem). O STJ limita ~15 pedidos por minuto por IP: a rotina faz um pedido a cada 4,3 s
+   (~20 mil acórdãos por dia), respeita o `Retry-After` do 429 e para se o STJ começar a recusar
+   (403/desafio). Uma rodada por índice (trava `<índice>.complemento.lock`): a sincronização
+   diária pula o complemento enquanto a recuperação roda.
 2. **Órgão deduzido.** Parte dos acórdãos diz só "acordam os Ministros da Turma". O órgão vem
    do espelho, quando há, ou é deduzido pelo órgão dominante do ministro no ano
    (`orgaoInferido: true`, com aviso). Confira antes de citar o órgão.
