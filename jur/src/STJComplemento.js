@@ -39,25 +39,31 @@ const compacta = (iso) => String(iso || '').replace(/-/g, '');
 
 // Rodapé que o PDF repete em toda página, no meio do parágrafo que a quebra de página cortou.
 const RODAPE = /^(Documento eletrônico .* assinado eletronicamente|Signatário\(a\):|Publicação no DJEN\/CNJ de|Código de Controle do Documento:)/;
+// Hífen no fim da linha é de palavra composta ("AUXÍLIO-" + "ACIDENTE", "fático-probatório",
+// "e-STJ"): o STJ não hifeniza por sílaba (medido em 16 PDFs de 2026: nenhum caso). Junta as duas
+// partes mantendo o hífen, também quando a quebra de página (rodapé) caiu no meio.
 function limparTextoPdf(txt) {
   return String(txt || '')
     .replace(/\f/g, '\n')
     .split('\n')
     .filter((l) => !RODAPE.test(l.trim()))
     .join('\n')
+    .replace(/([\p{L}\d])-[ \t]*\n\s*(?=[\p{L}\d])/gu, '$1-')
     .replace(/[ \t ]+/g, ' ')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-// PDF -> texto pelo pdftotext (poppler-utils, instalado na imagem). Sem ele, erro com código
+// PDF -> texto pelo pdftotext (poppler-utils, instalado na imagem). `-raw`: sem ele o pdftotext
+// "desifeniza" o fim de linha e cola a palavra composta ("AUXÍLIO-\nACIDENTE" vira
+// "AUXÍLIOACIDENTE", que a busca por auxílio-acidente não acha). Sem pdftotext, erro com código
 // SEM_PDFTOTEXT: a rodada de acórdãos para em vez de marcar milhares de falhas.
 function textoDoPdf(buf) {
   const arq = path.join(os.tmpdir(), `stj-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
   fs.writeFileSync(arq, buf);
   return new Promise((ok, falha) => {
-    execFile('pdftotext', ['-enc', 'UTF-8', arq, '-'], { maxBuffer: 64 * 1024 * 1024 }, (e, saida) => {
+    execFile('pdftotext', ['-raw', '-enc', 'UTF-8', arq, '-'], { maxBuffer: 64 * 1024 * 1024 }, (e, saida) => {
       fs.rm(arq, { force: true }, () => {});
       if (e) {
         if (e.code === 'ENOENT') { const x = new Error('pdftotext não está instalado (pacote poppler-utils)'); x.code = 'SEM_PDFTOTEXT'; return falha(x); }
@@ -80,6 +86,7 @@ function prepararSchema(db) {
   const cols = db.prepare('PRAGMA table_info(documentos)').all().map((c) => c.name);
   if (!cols.includes('fonte_texto')) db.exec('ALTER TABLE documentos ADD COLUMN fonte_texto TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS ix_doc_sem_texto ON documentos(tipo, data_publicacao) WHERE tem_texto = 0');
+  db.exec('CREATE INDEX IF NOT EXISTS ix_doc_fonte ON documentos(fonte_texto) WHERE fonte_texto IS NOT NULL');
 }
 
 // Grava um texto complementado num documento que ainda está sem texto. Ementa, órgão e data de
@@ -315,6 +322,22 @@ async function complementarDecisoes(db, {
   return rel;
 }
 
+// Devolve à fila os acórdãos já complementados pelo PDF (texto, ementa e FTS saem; órgão e data
+// de julgamento ficam). Usado uma vez na 1.7.2: o pdftotext sem `-raw` tinha colado as palavras
+// compostas quebradas no fim da linha.
+function reabrirAcordaosPdf(db) {
+  prepararSchema(db);
+  const seqs = db.prepare("SELECT seq FROM documentos INDEXED BY ix_doc_fonte WHERE fonte_texto = ?").all(FONTE_ACORDAO).map((r) => r.seq);
+  const delFts = db.prepare('DELETE FROM fts_documentos WHERE rowid = ?');
+  const upd = db.prepare('UPDATE documentos SET tem_texto = 0, texto = NULL, ementa = NULL, fonte_texto = NULL, url_textos = NULL WHERE seq = ?');
+  db.exec('BEGIN');
+  try {
+    for (const s of seqs) { delFts.run(s); upd.run(s); }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return seqs.length;
+}
+
 // ---------------------------------------------------------------- trava
 
 // Uma rodada de complemento por índice: a recuperação longa (dias) e a sincronização diária não
@@ -332,7 +355,7 @@ function adquirirTrava(arquivoIndice) {
 }
 
 module.exports = {
-  adquirirTrava,
+  adquirirTrava, reabrirAcordaosPdf,
   FONTE_ACORDAO, FONTE_DECISAO, limparTextoPdf, textoDoPdf, registroDoTexto, prepararSchema, gravarTexto,
   clienteStj, complementarAcordaos, decisoesDjenDoDia, complementarDecisoes, urlMediado,
 };

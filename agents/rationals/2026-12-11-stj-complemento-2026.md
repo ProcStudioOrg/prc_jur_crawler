@@ -75,3 +75,18 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
 - **Trava.** A recuperação leva dias e cruza as sincronizações das 06:00. As duas disputariam
   o limite do STJ e a escrita no SQLite. Por isso há uma rodada de complemento por índice (arquivo
   com pid), e o diário pula enquanto ela roda. Há também `busy_timeout` de 5 min.
+
+## Hífen de palavra composta (1.7.2, 12/12/2026)
+
+- **Como apareceu.** Na primeira busca real em produção ("auxílio-acidente e termo inicial",
+  acórdãos de fev–nov/2026), a ementa do AgInt no AREsp 3220545 veio como "AUXÍLIOACIDENTE".
+  O `pdftotext` no modo padrão desfaz a hifenização no fim da linha e cola as duas partes. Com
+  `-raw` o hífen fica ("AUXÍLIO-" + "ACIDENTE").
+- **Medição.** Em 16 PDFs de 2026 (4 + 12 sorteados), todo hífen de fim de linha é de palavra
+  composta ou é travessão; nenhuma palavra foi quebrada por sílaba. **Decisão:** usar `-raw` e
+  juntar "letra-⏎letra" como "letra-letra", mesmo com rodapé de página no meio.
+- **O que já tinha entrado.** Os ~10 mil acórdãos completados pela 1.7.1 voltam à fila com
+  `--complementar-refazer-pdf`: saem texto, ementa e FTS; órgão e data de julgamento ficam.
+  As decisões do DJEN não são afetadas, porque vêm em HTML.
+- **Ritmo real no h2:** 10 mil acórdãos em ~16 h (~625/h). O PDF às vezes demora mais que o
+  intervalo de 4,3 s. 2026 inteiro leva ~10 dias.

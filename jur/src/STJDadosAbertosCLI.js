@@ -83,6 +83,7 @@ async function executar(opts, { log, jsonMode }) {
   if (opts.complementar) {
     const db = da.abrirIndice(arquivo);
     const desde = opts.complementarDesde || '2026-01-01';
+    if (opts.complementarRefazerPdf) log(`refazer: ${comp.reabrirAcordaosPdf(db)} acórdãos do PDF voltaram para a fila`);
     log(`Complementando textos ausentes desde ${desde} no índice ${arquivo}...`);
     const rel = await complementar(db, {
       arquivo,
