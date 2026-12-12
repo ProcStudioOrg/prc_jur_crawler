@@ -11,6 +11,37 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.2 — 12/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 11/12/2026. O TJPR **não mudou de tela e não nos
+bloqueou**: ele caiu por minutos, e o conserto foi o crawler saber dizer isso em vez de acusar
+defeito próprio. Sem mudança de contrato da API.
+
+- **TJPR — HTTP 5xx no `pesquisa.do` é queda do servidor do tribunal, retentada e nomeada.**
+  A sentinela pegou `TJPR respondeu HTTP 503` seis vezes entre 29/10 e 11/12/2026, em três
+  pedidos diferentes (busca com filtro de data, busca sem filtro e consulta por número) — o que
+  já descarta filtro quebrado. Em 12/12/2026, às 11h, os mesmos três voltaram em HTTP 200
+  (145.429 julgados para "dano moral"; 1.829 no julgamento de agosto; o processo
+  0004575-91.2026.8.16.0075 com o acórdão da 15ª Câmara Cível) e a suíte contra o portal fechou
+  16/16: o `pesquisa.do` é o mesmo Struts, com os mesmos campos.
+  O que estava quebrado era a reação. `buscar()` lançava no primeiro `!res.ok`, **sem nenhuma
+  retentativa**, e `iniciar()` não conferia status nenhum — 503 ali deixava o JSESSIONID nulo e
+  a falha só aparecia no POST seguinte. Pior, `TJPR respondeu HTTP 503` não casava padrão de
+  `classificar.js` e caía em `desconhecido`, **a única classe fora de `RETENTAR`** na sentinela:
+  queda de minuto do tribunal não era retentada, não acionava o disjuntor e abria card de
+  conserto com seletor nenhum a procurar — a mesma armadilha que o TRF4 pagou na 1.5.8 e o STF
+  na 1.5.12.
+  Agora as quatro rotas (`actionType=iniciar`, `actionType=pesquisar`, a ficha do julgado e o
+  `ajax.do` das facetas) passam por `_fetchOk`: 5xx repete em 3 tentativas com espera crescente
+  (2 s e 4 s) e, persistindo, levanta `TJPR fora do ar: <rota> respondeu HTTP <status> em 3
+  tentativas` — o prefixo que o Kaizen lê como `portal_fora`, igual a CARF, TCE-BA, TCE-PR e
+  TJDFT. O corpo da resposta entra como texto legível, não HTML cru: é a única pista de qual
+  camada do TJPR caiu. **4xx sobe na hora, sem retentativa e sem "fora do ar"** — é contrato
+  (campo que o Struts recusa, id de documento que não existe) e tem de aparecer como bug nosso.
+  Formulário, seletores, charset e parser intocados; prints do mapeamento mantidos, porque a tela
+  é a mesma. Ressalva em `CLAUDE-TJPR.md` §19, teste em `tests/tjpr-portal-fora.test.js`
+  (8 casos offline, incluindo a verificação de que a mensagem antiga caía em `desconhecido`).
+
 ## 1.7.1 — 11/12/2026
 
 Correções do complemento de textos do STJ depois da primeira rodada no h2.
