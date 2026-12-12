@@ -76,7 +76,7 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
   o limite do STJ e a escrita no SQLite. Por isso há uma rodada de complemento por índice (arquivo
   com pid), e o diário pula enquanto ela roda. Há também `busy_timeout` de 5 min.
 
-## Hífen de palavra composta (1.7.2, 12/12/2026)
+## Hífen de palavra composta (1.7.3, 12/12/2026)
 
 - **Como apareceu.** Na primeira busca real em produção ("auxílio-acidente e termo inicial",
   acórdãos de fev–nov/2026), a ementa do AgInt no AREsp 3220545 veio como "AUXÍLIOACIDENTE".
@@ -88,5 +88,6 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
 - **O que já tinha entrado.** Os ~10 mil acórdãos completados pela 1.7.1 voltam à fila com
   `--complementar-refazer-pdf`: saem texto, ementa e FTS; órgão e data de julgamento ficam.
   As decisões do DJEN não são afetadas, porque vêm em HTML.
-- **Ritmo real no h2:** 10 mil acórdãos em ~16 h (~625/h). O PDF às vezes demora mais que o
-  intervalo de 4,3 s. 2026 inteiro leva ~10 dias.
+- **Ritmo real no h2:** 10 mil acórdãos de 20:44 a ~08:30 UTC (~850/h, o previsto), quando o
+  deploy da 1.7.2 (agente-fixer, TJPR) recriou o container e matou a rodada. Deploy no h2
+  durante a recuperação a interrompe; ela é retomada rodando o comando de novo.

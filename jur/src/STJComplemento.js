@@ -323,7 +323,7 @@ async function complementarDecisoes(db, {
 }
 
 // Devolve à fila os acórdãos já complementados pelo PDF (texto, ementa e FTS saem; órgão e data
-// de julgamento ficam). Usado uma vez na 1.7.2: o pdftotext sem `-raw` tinha colado as palavras
+// de julgamento ficam). Usado uma vez na 1.7.3: o pdftotext sem `-raw` tinha colado as palavras
 // compostas quebradas no fim da linha.
 function reabrirAcordaosPdf(db) {
   prepararSchema(db);

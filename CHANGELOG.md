@@ -11,6 +11,16 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.3 — 12/12/2026
+
+- **STJ — palavra composta colada no texto do PDF.** O `pdftotext` no modo padrão tira o
+  hífen do fim da linha e junta as partes: "AUXÍLIO-⏎ACIDENTE" virava "AUXÍLIOACIDENTE", e
+  a busca por auxílio-acidente não achava esse trecho. Agora o texto sai com `-raw` e as partes
+  são juntadas mantendo o hífen. Medido em 16 PDFs de 2026: todo hífen de fim de linha é
+  composto ("fático-probatório", "vale-pedágio", "e-STJ"); o STJ não hifeniza por sílaba.
+- `jur stj --complementar --complementar-refazer-pdf` devolve à fila os acórdãos já
+  completados pelo PDF, para baixá-los de novo (10 mil na rodada da 1.7.1).
+
 ## 1.7.2 — 12/12/2026
 
 Rodada do agente-fixer sobre a sentinela de 11/12/2026. O TJPR **não mudou de tela e não nos
@@ -41,16 +51,6 @@ defeito próprio. Sem mudança de contrato da API.
   Formulário, seletores, charset e parser intocados; prints do mapeamento mantidos, porque a tela
   é a mesma. Ressalva em `CLAUDE-TJPR.md` §19, teste em `tests/tjpr-portal-fora.test.js`
   (8 casos offline, incluindo a verificação de que a mensagem antiga caía em `desconhecido`).
-
-## 1.7.2 — 12/12/2026
-
-- **STJ — palavra composta colada no texto do PDF.** O `pdftotext` no modo padrão tira o
-  hífen do fim da linha e junta as partes: "AUXÍLIO-⏎ACIDENTE" virava "AUXÍLIOACIDENTE", e
-  a busca por auxílio-acidente não achava esse trecho. Agora o texto sai com `-raw` e as partes
-  são juntadas mantendo o hífen. Medido em 16 PDFs de 2026: todo hífen de fim de linha é
-  composto ("fático-probatório", "vale-pedágio", "e-STJ"); o STJ não hifeniza por sílaba.
-- `jur stj --complementar --complementar-refazer-pdf` devolve à fila os acórdãos já
-  completados pelo PDF, para baixá-los de novo (cerca de 10 mil na rodada da 1.7.1).
 
 ## 1.7.1 — 11/12/2026
 
