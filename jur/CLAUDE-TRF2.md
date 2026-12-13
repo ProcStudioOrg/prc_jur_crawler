@@ -273,3 +273,21 @@ A chave pode ser sobrescrita por `DATAJUD_API_KEY`.
 12. **Numeração CNJ do TRF2 é `.4.02.`** (`cnj.pertenceA(n, 4, 2)`). Toda a base nova está
     em formato CNJ; há números antigos com sequencial no formato antigo
     (`0085909-79.2016.4.02.5101`), mas ainda com máscara CNJ.
+13. **Conexão aceita e não atendida é queda do tribunal, e o crawler diz isso**
+    (13/12/2026). A sentinela pegou três vezes, em 20 minutos, o erro cru do Node
+    `Client network socket disconnected before secure TLS connection was established`
+    — busca por período de publicação e consulta por número. Medido às 15h do mesmo dia,
+    **desta máquina e do h2, duas redes independentes**: o TCP de `eproc.trf2.jus.br:443`
+    abre em ~0,1 s, o `ClientHello` sai, e o servidor fica **mudo por 25–37 s** até o EOF;
+    `www.trf2.jus.br` (outro host do bloco 177.47.101.x) e a **porta 80** fazem o mesmo.
+    Duas redes sem relação, dois hosts e as duas portas = front-end do tribunal fora, não
+    o nosso IP barrado — bloqueio responde na hora, não depois de meio minuto de silêncio.
+    Esgotadas as 3 tentativas, a mensagem passa a ser
+    `TRF2 fora do ar: eproc.trf2.jus.br aceitou a conexão e não respondeu em 3 tentativas (…)`,
+    que o Kaizen classifica como `portal_fora` (antes caía em `desconhecido`, a única
+    classe que a sentinela não retenta). **HTTP 5xx** persistente entra pelo mesmo caminho,
+    nomeando a rota. Ficam **de fora de propósito**: `ECONNREFUSED` (recusa imediata também
+    é a cara de bloqueio), `ENOTFOUND`/DNS (pode ser host aposentado — foi assim que
+    `juris.trf2.jus.br` saiu do ar, e chamar isso de queda esconderia a próxima migração) e
+    **4xx**, que sobe na hora, sem retentativa, porque é contrato nosso.
+    Offline em `tests/trf2-portal-fora.test.js`.
