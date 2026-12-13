@@ -137,6 +137,83 @@ test('TCE-PR: HTTP 503 persistente vira "TCE-PR fora do ar", nao "Consulta respo
   assert.equal(classificar({ erro: `TCE-PR fora do ar: Busca respondeu HTTP 503 em 3 tentativas (erro do servidor do tribunal)`, rota: null }), 'portal_fora');
 });
 
+// TCE-PR, 13/12/2026: a sentinela de 12/12 devolveu `vazio_suspeito` nos DOIS casos do TCE-PR
+// (busca por periodo as 09:03 e consulta por numero as 09:05), cada um ja com a retentativa dela,
+// e em 13/12 os dois voltaram (25 julgados em 01-31/07/2026; o processo 784072/2025 com o acordao
+// 2034/2026). Zero so e zero se a resposta for a pagina de resultados, e quem prova isso e
+// `var totalRegistros`: as QUATRO respostas legitimas o trazem, inclusive as de zero (610 bytes).
+// Sem essa conferencia, 200 com corpo vazio ou com a tela de login virava "0 resultado" calado.
+/** Respostas 200 com o corpo que se quiser (a ultima repete). */
+const postsComCorpo = (...corpos) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async () => {
+      chamadas.push(1);
+      return { status: 200, html: corpos[Math.min(chamadas.length - 1, corpos.length - 1)] };
+    },
+  };
+};
+
+const PAGINA_ZERO = '<div>0 registros encontrados</div><script>var totalRegistros = 0;</script>';
+const TELA_LOGIN = '<html><body><form action="https://cia.tce.pr.gov.br/sso?AppKey=viajuris">'
+  + '<input name="usuario"><input name="senha" type="password"></form></body></html>';
+
+test('TCE-PR: zero DECLARADO continua zero — a conferencia nao inventa erro', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsComCorpo(PAGINA_ZERO);
+  nav._post = p.fn;
+  const r = await nav.buscar({ TermoLivre: 'zzqqxyw9' });
+  assert.equal(TCEPRNavigator.total(r.html), 0);
+  assert.equal(p.chamadas.length, 1, 'nao retenta zero de verdade');
+});
+
+test('TCE-PR: 200 com corpo vazio e queda, nao "0 resultado" — era o zero calado', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsComCorpo('');
+  nav._post = p.fn;
+  await assert.rejects(nav.buscar({ TermoLivre: 'dano moral' }), (e) => {
+    assert.match(e.message, /^TCE-PR fora do ar: Busca respondeu HTTP 200 com o corpo vazio em 3 tentativas/);
+    assert.equal(classificar({ erro: e.message, rota: null }), 'portal_fora');
+    return true;
+  });
+  assert.equal(p.chamadas.length, 3, 'retenta: app pool reciclando volta sozinho');
+});
+
+test('TCE-PR: a tela de login do SSO servida com 200 e nomeada pelo que e', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  nav._post = postsComCorpo(TELA_LOGIN).fn;
+  await assert.rejects(nav.buscar({ TermoLivre: 'licitacao' }),
+    /^Error: TCE-PR fora do ar: Busca respondeu HTTP 200 com a tela de login do SSO \(\d+ bytes\) em 3 tentativas/);
+});
+
+test('TCE-PR: casca passageira e retentada e a busca segue', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsComCorpo('', PAGINA_ZERO);
+  nav._post = p.fn;
+  const r = await nav.buscar({ TermoLivre: 'licitacao' });
+  assert.equal(r.status, 200);
+  assert.equal(p.chamadas.length, 2);
+});
+
+test('TCE-PR: a consulta por numero tambem deixa de devolver "nao encontrado" na casca', async () => {
+  // Era o caso 290 da sentinela: numero que EXISTE saindo como `encontrado: false`.
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  nav._post = postsComCorpo('<html><body>Erro inesperado</body></html>').fn;
+  const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
+  await assert.rejects(checker.consultarProcesso('784072/2025'),
+    /^Error: TCE-PR fora do ar: Busca respondeu HTTP 200 sem a pagina de resultados \(\d+ bytes, sem "var totalRegistros"\)/);
+});
+
+test('TCE-PR: detalhe e PDF nao exigem pagina de resultados — so status', async () => {
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  let chamadas = 0;
+  nav._get = async () => { chamadas += 1; return { status: 200, html: '<html>pagina do documento</html>', buffer: Buffer.from('x') }; };
+  const d = await nav.detalhe('202812');
+  assert.equal(d.status, 200);
+  assert.equal(chamadas, 1, 'nao retenta pagina de detalhe valida');
+});
+
 test('TCE-PR: 4xx nao e repetido nem chamado de fora do ar', async () => {
   const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
   const p = postsFalsos(404);
