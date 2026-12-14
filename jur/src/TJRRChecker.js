@@ -3,6 +3,7 @@ const https = require('https');
 const TJRRNavigator = require('./TJRRNavigator');
 const TJRRCrawler = require('./TJRRCrawler');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Consulta por número de processo e auditoria de amostra no TJRR.
@@ -31,12 +32,12 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_tjrr/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 class TJRRChecker {
   constructor(options = {}) {
     this.log = options.log ?? console.log;
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.timeout = options.timeout ?? 60000;
     this.navigator = options.navigator ?? new TJRRNavigator({ timeout: this.timeout, log: this.log });
     this.crawler = options.crawler ?? new TJRRCrawler({ log: () => {}, navigator: this.navigator });
@@ -81,14 +82,14 @@ class TJRRChecker {
 
   /** POST no DataJud (índice `api_publica_tjrr`). @private */
   _datajud(body) {
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const payload = JSON.stringify(body);
       const req = https.request(
         DATAJUD_URL,
         {
           method: 'POST',
           headers: {
-            Authorization: `APIKey ${this.apiKey}`,
+            Authorization: `APIKey ${chave}`,
             'Content-Type': 'application/json',
             'Content-Length': Buffer.byteLength(payload),
           },
@@ -98,8 +99,10 @@ class TJRRChecker {
           const ch = [];
           res.on('data', (d) => ch.push(d));
           res.on('end', () => {
+            const texto = Buffer.concat(ch).toString('utf8');
+            if (res.statusCode === 401) return reject(datajudKey.erroHttp(401, texto));
             try {
-              resolve(JSON.parse(Buffer.concat(ch).toString('utf8')));
+              resolve(JSON.parse(texto));
             } catch (e) {
               reject(e);
             }
@@ -110,7 +113,7 @@ class TJRRChecker {
       req.on('error', reject);
       req.write(payload);
       req.end();
-    });
+    }), this.apiKey);
   }
 
   /**
