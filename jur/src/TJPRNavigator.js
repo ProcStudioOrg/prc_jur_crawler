@@ -77,6 +77,48 @@ const decodeEntidades = (s) =>
 
 const semTags = (html) => decodeEntidades(String(html ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
+/**
+ * 🔴 HTTP 5xx AQUI É O SERVIDOR DO TJPR, NÃO O NOSSO PEDIDO (medido em 12/12/2026,
+ * depois de a sentinela das 04:00 pegar 6 vezes entre 29/10 e 11/12/2026 — busca
+ * COM e SEM filtro de data e consulta por número — todas em `HTTP 503`).
+ * Às 11h de 12/12/2026 os mesmos três pedidos voltaram em HTTP 200: a busca de
+ * "dano moral" devolveu 145.429 julgados, a mesma busca com julgamento em
+ * 01/08–31/08/2026 devolveu 1.829, e o processo 0004575-91.2026.8.16.0075 voltou
+ * com o acórdão da 15ª Câmara Cível. Nada mudou no site: o `pesquisa.do` é o
+ * mesmo Struts, com os mesmos campos. O 503 é passageiro.
+ *
+ * 🔴 O QUE ESTAVA QUEBRADO ERA A NOSSA REAÇÃO A ELE, em duas camadas:
+ *   1. **Nenhuma retentativa.** Um único 503 derrubava a busca inteira, embora o
+ *      portal responda em 1–3 s e volte sozinho.
+ *   2. **A mensagem não dizia de quem é a culpa.** `TJPR respondeu HTTP 503` não
+ *      casa nenhum padrão de `servidor/kaizen/classificar.js` e caía em
+ *      `desconhecido` — a ÚNICA classe que a sentinela NÃO retenta
+ *      (`RETENTAR` em `servidor/kaizen/sentinela.js`). Resultado: queda de minuto
+ *      do tribunal entrava no painel como defeito do crawler e abria card de
+ *      conserto, com seletor nenhum a procurar.
+ *
+ * Por isso 5xx persistente é renomeado para `TJPR fora do ar: …`, que o
+ * classificador lê como `portal_fora` — a classe que a sentinela retenta e que
+ * alimenta o disjuntor. Igual a CARF, TCE-BA, TCE-PR e TJDFT.
+ *
+ * ⚠️ 4xx NÃO é repetido nem chamado de "fora do ar": é contrato (campo que o
+ * Struts não aceita, URL de documento que não existe). Repetir dá o mesmo erro, e
+ * chamar de queda do tribunal esconderia bug nosso.
+ */
+const FORA_DO_AR = 'TJPR fora do ar';
+
+/**
+ * Lê a página de erro do servidor e devolve uma linha legível em vez de HTML cru.
+ * @private
+ */
+function resumoDaPaginaDeErro(texto) {
+  const t = String(texto ?? '').trim();
+  if (!t) return 'resposta vazia';
+  if (!/<[a-z!]/i.test(t)) return t.replace(/\s+/g, ' ').slice(0, 180);
+  const limpo = semTags(t.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' '));
+  return (limpo || 'corpo sem texto').slice(0, 180);
+}
+
 class TJPRNavigator {
   /** Combo "BASE DE CONSULTA" (`ambito`) — os valores nativos da tela. */
   static AMBITOS = { todas: '-1', turmas: '4', tj: '6', vice: '7', cidh: '8' };
@@ -91,6 +133,10 @@ class TJPRNavigator {
 
   constructor(options = {}) {
     this.timeout = options.timeout ?? 90000;
+    /** retentativas em HTTP 5xx (o total de tentativas é `retries5xx + 1`) */
+    this.retries5xx = options.retries5xx ?? 2;
+    /** espera entre retentativas; cresce com a tentativa. Baixe nos testes. */
+    this.retryDelayMs = options.retryDelayMs ?? 2000;
     this.log = options.log ?? (() => {});
     this.cookie = null;
     this.userAgent = options.userAgent ??
@@ -102,7 +148,10 @@ class TJPRNavigator {
   /** Abre a tela de pesquisa só para pegar o JSESSIONID. Idempotente. */
   async iniciar() {
     if (this.cookie) return this.cookie;
-    const res = await this._fetch(URL_INICIAR, { method: 'GET' });
+    // ⚠️ Esta é a PRIMEIRA porta: se o `iniciar` cai em 503 não há JSESSIONID, e o
+    // POST seguinte falha por tabela. Por isso o status é conferido aqui também —
+    // antes era ignorado, e a queda aparecia só no `pesquisar`.
+    const res = await this._fetchOk(URL_INICIAR, { method: 'GET' }, 'pesquisa.do?actionType=iniciar');
     await res.text();
     return this.cookie;
   }
@@ -131,6 +180,43 @@ class TJPRNavigator {
     } finally {
       clearTimeout(t);
     }
+  }
+
+  /**
+   * `_fetch` + a decisão sobre o status: 5xx é repetido e, se persistir, nomeado
+   * como queda do tribunal; 4xx sobe na hora. Ver o bloco `FORA_DO_AR` acima.
+   *
+   * O corpo do 5xx é lido ANTES de desistir — é a evidência que vai para o painel
+   * e a única pista de QUAL camada do TJPR caiu.
+   *
+   * @param {string} url
+   * @param {Object} options - o que vai para o `fetch`
+   * @param {string} rota - nome curto do pedido, para a mensagem (ex.: `pesquisa.do?actionType=pesquisar`)
+   * @private
+   */
+  async _fetchOk(url, options = {}, rota = url) {
+    let ultimo = null;
+    for (let tentativa = 0; tentativa <= this.retries5xx; tentativa += 1) {
+      const res = await this._fetch(url, options);
+      if (res.ok) return res;
+      if (res.status < 500) {
+        await res.text().catch(() => '');
+        throw new Error(`TJPR respondeu HTTP ${res.status} em ${rota}`);
+      }
+      ultimo = { status: res.status, corpo: await res.text().catch(() => '') };
+      if (tentativa < this.retries5xx) {
+        const espera = this.retryDelayMs * (tentativa + 1);
+        this.log(`TJPR respondeu HTTP ${res.status} em ${rota} — retry ${tentativa + 1}/${this.retries5xx} em ${espera}ms`);
+        await new Promise((r) => setTimeout(r, espera));
+      }
+    }
+    const err = new Error(
+      `${FORA_DO_AR}: ${rota} respondeu HTTP ${ultimo.status} em ${this.retries5xx + 1} `
+      + `${this.retries5xx === 0 ? 'tentativa' : 'tentativas'} `
+      + `(erro do servidor do tribunal, não do nosso pedido): ${resumoDaPaginaDeErro(ultimo.corpo)}`,
+    );
+    err.statusCode = ultimo.status;
+    throw err;
   }
 
   // ------------------------------------------------------------------ busca
@@ -178,12 +264,11 @@ class TJPRNavigator {
   async buscar(filtros = {}) {
     await this.iniciar();
     const body = TJPRNavigator.montarFormulario(filtros);
-    const res = await this._fetch(URL_PESQUISAR, {
+    const res = await this._fetchOk(URL_PESQUISAR, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body,
-    });
-    if (!res.ok) throw new Error(`TJPR respondeu HTTP ${res.status}`);
+    }, 'pesquisa.do?actionType=pesquisar');
     const html = await res.text();
     return {
       html,
@@ -305,8 +390,7 @@ class TJPRNavigator {
   async documento(id) {
     await this.iniciar();
     const url = `${BASE}/jurisprudencia/j/${id}/documento`;
-    const res = await this._fetch(url, { method: 'GET' });
-    if (!res.ok) throw new Error(`documento ${id}: HTTP ${res.status}`);
+    const res = await this._fetchOk(url, { method: 'GET' }, `documento ${id}`);
     const html = await res.text();
     return { id: String(id), url, ...TJPRNavigator.parseDocumento(html, id), html };
   }
@@ -396,7 +480,7 @@ class TJPRNavigator {
     const urls = [...tabela.matchAll(/loadDocument\('[^']+',\s*'[^']+',\s*'[^']+',\s*'([^']+)'\)/g)].map((m) => m[1]);
     const urlOrgao = urls[3];                       // 4ª faceta = ORGAO_JULGADOR (enum TipoFiltro)
     if (!urlOrgao) throw new Error('faceta de órgão julgador não encontrada na tela de resultados');
-    const res = await this._fetch(BASE + urlOrgao, { method: 'GET' });
+    const res = await this._fetchOk(BASE + urlOrgao, { method: 'GET' }, 'ajax.do (faceta de órgão julgador)');
     const buf = Buffer.from(await res.arrayBuffer());
     const xml = new TextDecoder('iso-8859-1').decode(buf);   // ajax.do responde em ISO-8859-1
     const out = [];
@@ -411,6 +495,7 @@ class TJPRNavigator {
   }
 }
 
+TJPRNavigator.FORA_DO_AR = FORA_DO_AR;
 TJPRNavigator.BASE = BASE;
 TJPRNavigator.encodeLatin1 = encodeLatin1;
 TJPRNavigator.semTags = semTags;

@@ -24,7 +24,7 @@ rede, docs da env `DATAJUD_API_KEY`.
   `comChave`, e esperar 3–9 s com a mesma chave não muda nada.
 - TJRR não checava status; passou a rejeitar 401 para entrar na renovação. TRF2/4/6 continuam
   "nunca lançam": o 401 que sobra vira `{disponivel:false, erro}` como antes.
-- Versão 1.7.2 (patch).
+- Versão 1.7.4 (patch).
 
 ## Evidência
 
