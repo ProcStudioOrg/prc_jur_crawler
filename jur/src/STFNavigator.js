@@ -42,12 +42,34 @@ const path = require('path');
 
 const HOST = 'jurisprudencia.stf.jus.br';
 const BASE_URL = `https://${HOST}`;
+/** Host da consulta processual (`listarProcessos.asp`), a base do `STFChecker`. */
+const PORTAL_HOST = 'portal.stf.jus.br';
+/**
+ * Prefixo das falhas em que o problema é o servidor do STF, não o nosso pedido.
+ * O classificador do Kaizen lê "fora do ar" como `portal_fora` — a classe que diz
+ * "não há seletor a procurar". Igual a CARF, TCE-BA, TCE-PR e TJDFT.
+ */
+const FORA_DO_AR = 'STF fora do ar';
+/** Teto de saltos de redirecionamento num `_get` (o portal já encadeia dois na manutenção). */
+const MAX_SALTOS = 5;
+
 const SEARCH_URL = `${BASE_URL}/api/search/search`;
 const CONFIG_URL = `${BASE_URL}/api/admin/loadConfig`;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const CACHE_TOKEN = path.join(os.tmpdir(), 'jur-stf-waf-token.json');
 const CACHE_CA = path.join(os.tmpdir(), 'jur-stf-ca.pem');
+
+/**
+ * Texto de um corpo cru: as duas páginas do portal usam encodings diferentes
+ * (`listarProcessos.asp` é latin-1, a página de manutenção no S3 é UTF-8). Tenta UTF-8 e
+ * cai para latin-1 quando o resultado tem caractere de substituição — assim o título que
+ * entra na mensagem de erro sai legível nos dois casos.
+ */
+function decodificar(buf) {
+  const utf8 = buf.toString('utf8');
+  return utf8.includes('\uFFFD') ? buf.toString('latin1') : utf8;
+}
 
 /** As 4 bases + a sub-base Repercussão Geral (que é um filtro sobre acordaos). */
 const BASES = {
@@ -390,20 +412,46 @@ class STFNavigator {
     }
   }
 
-  /** GET de texto/HTML/PDF em qualquer host do STF (inteiro teor, portal). */
-  async _get(url, { binario = false } = {}) {
-    const agent = await this._getAgent();
-    const cookie = url.includes(HOST) ? this.cookieAtual() : '';
+  /**
+   * GET de texto/HTML/PDF em qualquer host do STF (inteiro teor, portal).
+   *
+   * 🔴 SEGUE REDIRECIONAMENTO PARA `http:` TAMBÉM, DE PROPÓSITO. Em 07/12/2026 a
+   * sentinela caiu com `Protocol "http:" not supported. Expected "https:"` — erro do
+   * próprio Node, não do STF: `portal.stf.jus.br` entrou em manutenção e passou a
+   * responder 302 para `http://portal.stf.jus.br.s3-website-sa-east-1.amazonaws.com`
+   * (o bucket de fallback, que só fala HTTP puro), e `https.request` não aceita
+   * esse salto. O módulo passou a ser escolhido pelo protocolo do alvo: sem isso a
+   * exceção do Node escondia o diagnóstico, e o Kaizen classificava `desconhecido`
+   * — a classe que manda procurar seletor quebrado — numa queda de portal.
+   *
+   * O cookie do WAF é credencial de `jurisprudencia.stf.jus.br` e só sai por HTTPS
+   * para esse host: redirecionamento para outro host (ou para texto claro) não leva
+   * nada nosso. Em claro não há CA a verificar, então o agent com o intermediário
+   * do STF fica de fora.
+   */
+  async _get(url, { binario = false, saltos = 0 } = {}) {
+    const alvo = new URL(url);
+    const seguro = alvo.protocol === 'https:';
+    if (!seguro && alvo.protocol !== 'http:') {
+      throw new Error(`protocolo ${alvo.protocol} não suportado (${url})`);
+    }
+    const agent = seguro ? await this._getAgent() : undefined;
+    const cookie = seguro && alvo.host === HOST ? this.cookieAtual() : '';
     return new Promise((res, rej) => {
-      const r = https.request(url, {
+      const r = (seguro ? https : http).request(url, {
         method: 'GET',
-        agent,
+        ...(agent ? { agent } : {}),
         headers: { 'user-agent': UA, accept: '*/*', 'accept-language': 'pt-BR', ...(cookie ? { cookie } : {}) },
       }, (rs) => {
         if ([301, 302, 303, 307, 308].includes(rs.statusCode) && rs.headers.location) {
-          const prox = new URL(rs.headers.location, url).toString();
           rs.resume();
-          return res(this._get(prox, { binario }).then((x) => ({ ...x, url: prox })));
+          if (saltos >= MAX_SALTOS) {
+            return rej(new Error(`mais de ${MAX_SALTOS} redirecionamentos a partir de ${url}`));
+          }
+          const prox = new URL(rs.headers.location, url).toString();
+          // Sem reescrever `url`: quem respondeu 200 é que sabe onde parou. Reescrever
+          // aqui devolvia o PRIMEIRO salto como URL final numa cadeia de dois ou mais.
+          return res(this._get(prox, { binario, saltos: saltos + 1 }));
         }
         const bufs = [];
         rs.on('data', (c) => bufs.push(c));
@@ -416,6 +464,43 @@ class STFNavigator {
       r.setTimeout(this.timeout, () => r.destroy(new Error(`Timeout após ${this.timeout}ms (${url})`)));
       r.end();
     });
+  }
+
+  /**
+   * O portal de processos está em manutenção? Devolve o motivo legível, ou `null`.
+   *
+   * 🔴 ISTO É O TERCEIRO ESTADO DA CONSULTA PROCESSUAL, E ELE FALTAVA.
+   * O mapeamento (`human-codegen/STF/04-consulta-processual/03-processo-inexistente.txt`)
+   * registra dois: processo existe ⇔ a URL final é `detalhe.asp?incidente=N`; processo
+   * não existe ⇔ o portal PERMANECE em `listarProcessos.asp`, com a tela de busca vazia.
+   * Em 07/12/2026 apareceu o terceiro: o portal redireciona para FORA de
+   * `portal.stf.jus.br` (bucket S3 com "Comunicado Indisponibilidade Temporária do Portal
+   * do STF"). Sem distinguir, "não redirecionou para detalhe.asp" virava "processo não
+   * existe" — o verificador anti-alucinação diria que um processo real é inventado por
+   * causa de uma manutenção do tribunal. Portal fora não é ausência de processo.
+   *
+   * @param {{url?:string, body?:string|Buffer}} resposta final de `_get`
+   */
+  static manutencaoDoPortal({ url, body } = {}) {
+    let host = '';
+    try { host = new URL(String(url || '')).host; } catch (e) { host = ''; }
+    const foraDoPortal = Boolean(host) && host !== PORTAL_HOST;
+    const texto = Buffer.isBuffer(body) ? decodificar(body) : String(body ?? '');
+    // Casa só trechos ASCII, e só os que ANUNCIAM queda ("em manutenção", "manutenção em
+    // andamento/técnica", "indisponibilidade temporária"): a página do portal é latin-1 e a
+    // do bucket é UTF-8, então exigir o acento erraria numa das duas — e um "manutenção"
+    // solto, numa notícia do portal, não é o portal fora do ar.
+    const declara = /\bem\s+manuten/i.test(texto)
+      || /\bmanuten\S*\s+(?:em\s+andamento|t[eé]cnica)/i.test(texto)
+      || /indisponibilidade\s+tempor/i.test(texto);
+    if (!foraDoPortal && !declara) return null;
+    const titulo = (/<title>([^<]{1,120})<\/title>/i.exec(texto) || [])[1];
+    const onde = foraDoPortal
+      ? `a consulta processual saiu de ${PORTAL_HOST} e terminou em ${host}`
+      : `${PORTAL_HOST} respondeu a página de manutenção`;
+    const diz = titulo ? ` — a página diz "${titulo.trim()}"` : '';
+    return `${FORA_DO_AR}: ${onde}${diz}. A base de jurisprudência (${HOST}) é outro host e `
+      + 'pode estar respondendo: só a consulta de autuação depende do portal.';
   }
 
   // ---------------- construtor da query (porte da SPA) -----------------
@@ -656,5 +741,7 @@ STFNavigator.ORGAOS = ORGAOS;
 STFNavigator.CFG = CFG;
 STFNavigator.preprocessarQuery = preprocessarQuery;
 STFNavigator.BASE_URL = BASE_URL;
+STFNavigator.PORTAL_HOST = PORTAL_HOST;
+STFNavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = STFNavigator;

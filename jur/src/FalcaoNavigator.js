@@ -30,8 +30,11 @@ const { sanitizeFilename, stripHtml } = require('./inteiroTeorFetcher');
  * 2. `sessionId` é OBRIGATÓRIO e validado por formato: `_` + exatamente 7
  *    alfanuméricos. `_x1` ou `abcdefg` devolvem "Tentativa inválida de acesso
  *    ao sistema". Não precisa ser um id real — precisa ter o formato.
+ *    ⚠️ **Essa recusa passou a vir com HTTP 403** (medido em 06/12/2026; era 200). E 403 é o
+ *    status que o Kaizen lê como `bloqueio_ip`: sem distinguir o envelope dele, erro NOSSO de
+ *    contrato chegava ao painel como "bloquearam nosso IP". Ver `_lerEnvelope`.
  * 3. Usuário anônimo: `size` ∈ {5, 10} e `page` ∈ 0..19. Qualquer outro valor é
- *    recusado com mensagem explícita. Teto duro: 200 resultados por consulta
+ *    recusado com mensagem explícita (HTTP 403, ver acima). Teto duro: 200 resultados por consulta
  *    (a constante `LIMITE_MAXIMO_DE_REGISTROS_PARA_USUARIO_NAO_AUTENTICADO=200`
  *    está no próprio bundle do site). Para varrer mais, fatie por data/órgão.
  * 4. `quantidadeTotal` satura em 10000 (janela do Elasticsearch). "10000" quer
@@ -45,6 +48,14 @@ const { sanitizeFilename, stripHtml } = require('./inteiroTeorFetcher');
  *    em sequência bate nisso com facilidade,
  *    então o 429 tem orçamento de retry e backoff exponencial PRÓPRIOS (ver `_get`),
  *    e respeita `Retry-After` quando o servidor manda.
+ * 7. 🔴 O 500 DELE VEM VESTIDO DE 400 (sentinela de 05/12/2026, falha 280 do FFD):
+ *    `HTTP 400 {"userMessage":"Erro ao tentar processar a sua solicitação! Entre em contato
+ *    com o suporte.","developerMessage":"Request execution cancelled"}` nos mesmos filtros
+ *    que respondem 2.265 acórdãos no dia seguinte. Quando a culpa é NOSSA, o Falcão diz o
+ *    que está errado e deixa `developerMessage` vazio; quando é DELE, manda a genérica de
+ *    suporte e o estado interno no campo de desenvolvedor. Ver `_falhaDeleNoEnvelope`: o
+ *    primeiro caso é "Falcão recusou a consulta" (sem retry), o segundo é
+ *    "Falcão fora do ar" (`portal_fora`, retentado).
  */
 
 const BASE_URL = 'https://jurisprudencia.jt.jus.br';
@@ -53,6 +64,14 @@ const APP_URL = `${BASE_URL}/jurisprudencia-nacional`;
 
 const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/**
+ * Prefixo das falhas em que o problema é do servidor do Falcão, não do nosso pedido. O
+ * classificador do Kaizen lê "fora do ar" como `portal_fora` — a classe que diz "não é o
+ * crawler" e que a sentinela retenta. Vale para os 26 acervos de uma vez: a Justiça do
+ * Trabalho tem UMA base, então quando ela falha, falha para TST, 24 TRTs e CSJT juntos.
+ */
+const FORA_DO_AR = 'Falcão fora do ar';
 
 /**
  * AS COLEÇÕES — a desambiguação de instância/órgão da Justiça do Trabalho.
@@ -181,6 +200,61 @@ class FalcaoNavigator {
     return s;
   }
 
+  /**
+   * @private O corpo é o envelope de erro do Falcão? Devolve `{userMessage, developerMessage}`
+   * ou `null`.
+   *
+   * O envelope é a MESMA forma para erro nosso e erro dele; o que muda é o conteúdo. Medido
+   * em 06/12/2026 (TRT9, pedidos espaçados de 2,5 s, egresso direto):
+   *
+   * ```
+   * size=7            -> HTTP 403 {"userMessage":"Seu usuário não tem autorização para
+   *                                realizar pesquisas com páginas de tamanho 7!",
+   *                                "developerMessage":""}
+   * page=99           -> HTTP 403 {"userMessage":"...além da página 20!...","developerMessage":""}
+   * sessionId:"x"     -> HTTP 403 {"userMessage":"Tentativa inválida de acesso ao sistema",
+   *                                "developerMessage":""}
+   * rajada            -> HTTP 429 {"userMessage":"Too Many Requests","developerMessage":""}
+   * ```
+   *
+   * ⚠️ Isto corrige a ressalva antiga do cabeçalho, de que a recusa vinha com **HTTP 200**:
+   * hoje vem com **403**, e o 403 é exatamente o status que o Kaizen lê como `bloqueio_ip`.
+   * Nossa recusa de contrato chegava ao painel como "o IP foi bloqueado".
+   */
+  static _lerEnvelope(text) {
+    let json;
+    try { json = JSON.parse(text); } catch { return null; }
+    if (!json || typeof json !== 'object' || !json.userMessage) return null;
+    return { userMessage: String(json.userMessage), developerMessage: String(json.developerMessage || '') };
+  }
+
+  /**
+   * @private A falha do envelope é DELE (servidor) e não nossa (pedido)?
+   *
+   * 🔴 O QUE ISTO CONSERTA (sentinela de 05/12/2026, falha 280 do FFD):
+   *
+   * ```
+   * HTTP 400 em pesquisa: {"userMessage":"Erro ao tentar processar a sua solicitação!
+   *   Entre em contato com o suporte.","developerMessage":"Request execution cancelled"}
+   * ```
+   *
+   * Os MESMOS filtros do caso (`dano moral`, 01/10/2025–31/10/2025, TRT9) devolvem 2.265
+   * acórdãos em 06/12/2026. Não é pedido malformado, e a tabela acima mostra por quê: quando
+   * a culpa é nossa, o Falcão diz O QUE está errado e deixa `developerMessage` vazio. Aqui
+   * ele mandou a mensagem genérica de "procure o suporte" e, no campo de desenvolvedor, o
+   * estado interno — execução cancelada. É o 500 dele vestido de 400.
+   *
+   * Dois sinais, qualquer um basta:
+   *   - `userMessage` é a genérica de suporte;
+   *   - `developerMessage` não está vazio (nas recusas de contrato, está).
+   * Mais o 5xx, que não precisa de interpretação.
+   */
+  static _falhaDeleNoEnvelope(envelope, status) {
+    if (status >= 500) return true;
+    if (/entre em contato com o suporte/i.test(envelope.userMessage)) return true;
+    return Boolean(envelope.developerMessage);
+  }
+
   /** @private Requisição GET com retries. */
   _get(endpoint, params, attempt = 0) {
     const qs = Object.entries(params)
@@ -198,6 +272,30 @@ class FalcaoNavigator {
         err.retryAfter = retryAfter;
         throw err;
       }
+      // O envelope de erro do Falcão (`{userMessage, developerMessage}`) chega com status
+      // variado — ver `_lerEnvelope`. Ele é lido ANTES do status porque é ele que diz de
+      // quem é a falha: a nossa (recusa de contrato) ou a dele (execução cancelada).
+      const envelope = FalcaoNavigator._lerEnvelope(text);
+      if (envelope) {
+        if (FalcaoNavigator._falhaDeleNoEnvelope(envelope, status)) {
+          throw new Error(
+            `${FORA_DO_AR}: ${endpoint} respondeu HTTP ${status} com o erro genérico dele `
+            + `("${envelope.userMessage}"${envelope.developerMessage ? `, developerMessage: "${envelope.developerMessage}"` : ''}) `
+            + '— erro do servidor do tribunal, não recusa do nosso pedido.',
+          );
+        }
+        // ⚠️ O STATUS FICA FORA DESTA MENSAGEM DE PROPÓSITO. A recusa vem com 403, e o
+        // classificador do Kaizen lê "403" na mensagem como `bloqueio_ip` — pedido nosso
+        // errado chegaria ao painel como "bloquearam nosso IP". O que importa aqui é o que
+        // ele recusou, e isso está no `userMessage`.
+        throw new Error(`Falcão recusou a consulta: ${envelope.userMessage}`);
+      }
+      if (status >= 500) {
+        throw new Error(
+          `${FORA_DO_AR}: ${endpoint} respondeu HTTP ${status} (erro do servidor do tribunal): `
+          + `${text.slice(0, 200)}`,
+        );
+      }
       if (status !== 200) throw new Error(`HTTP ${status} em ${endpoint}: ${text.slice(0, 200)}`);
       let json;
       try {
@@ -205,8 +303,6 @@ class FalcaoNavigator {
       } catch (e) {
         throw new Error(`JSON inválido de ${endpoint}: ${text.slice(0, 200)}`);
       }
-      // O Falcão devolve erro de negócio com HTTP 200 + {userMessage}
-      if (json && json.userMessage) throw new Error(`Falcão recusou a consulta: ${json.userMessage}`);
       return json;
     }).catch((err) => {
       // Erro de negócio (limite do usuário anônimo, formato) não adianta repetir
@@ -455,5 +551,6 @@ FalcaoNavigator.UF_POR_TRIBUNAL = UF_POR_TRIBUNAL;
 FalcaoNavigator.ORDENACOES = ORDENACOES;
 FalcaoNavigator.LIMITES = LIMITES;
 FalcaoNavigator.USER_AGENT = USER_AGENT;
+FalcaoNavigator.FORA_DO_AR = FORA_DO_AR;
 
 module.exports = FalcaoNavigator;

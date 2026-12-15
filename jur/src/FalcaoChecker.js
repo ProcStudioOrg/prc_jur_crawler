@@ -20,6 +20,15 @@ const cnj = require('./cnj');
  *     ajuda oficial do site afirme que funciona. Sempre normalize para a máscara.
  *  3. Um número pode aparecer em mais de uma coleção (sentença + acórdão + RR).
  *     Isso é informação útil: mostra a trajetória do processo entre os graus.
+ *  4. ⚠️ COLEÇÃO QUE NÃO RESPONDE NÃO É COLEÇÃO VAZIA (28/11/2026). O Falcão
+ *     estrangula rajada com HTTP 429 por uma janela LONGA (ressalva 6 do
+ *     Navigator), e uma consulta por número bate nas 4 coleções em sequência.
+ *     Até a 1.5.1 o erro de cada coleção era guardado em `documentos[].erro` e
+ *     descartado no fim: a resposta saía `encontrado: false`, sem erro nenhum —
+ *     a sentinela registrava `vazio_suspeito` (falha 43 do FFD) e, pior, um
+ *     agente leria "o processo não existe" quando a base é que não respondeu.
+ *     Agora: nenhum achado + alguma coleção com erro = **exceção**. Afirmar
+ *     ausência exige que a base tenha respondido.
  */
 class FalcaoChecker {
   /**
@@ -107,6 +116,26 @@ class FalcaoChecker {
     }
 
     const achados = documentos.filter((d) => !d.erro);
+    const falhas = documentos.filter((d) => d.erro);
+
+    // Ressalva 4: sem nenhum achado E com coleção que não respondeu, não há como
+    // dizer se o processo existe. Erro, nunca "não encontrado" — é o que separa
+    // "a base diz que não há" de "a base não disse nada".
+    if (!achados.length && falhas.length) {
+      const motivos = [...new Set(falhas.map((d) => d.erro))].join('; ');
+      const erro = new Error(
+        `${this.tribunal || 'FALCÃO'}: a base não respondeu em ${falhas.length} de `
+        + `${this.colecoes.length} coleção(ões) (${falhas.map((d) => d.colecao).join(', ')}) — `
+        + `não dá para afirmar que ${fmt} não existe. ${motivos}`,
+      );
+      erro.colecoesComErro = falhas.map((d) => ({ colecao: d.colecao, erro: d.erro }));
+      throw erro;
+    }
+
+    // Achou em alguma coleção, mas outra falhou: a trajetória pode estar incompleta.
+    const avisos = falhas.map((d) => `A coleção ${d.colecao} não respondeu (${d.erro}): `
+      + 'a trajetória do processo entre os graus pode estar incompleta.');
+
     return {
       numero: fmt,
       numeroValido: this.validarNumeroCNJ(fmt),
@@ -116,6 +145,7 @@ class FalcaoChecker {
       encontrado: achados.length > 0,
       graus: [...new Set(achados.map((d) => d.grau))].sort(),
       documentos,
+      ...(avisos.length ? { avisos } : {}),
       fonte: `${FalcaoNavigator.APP_URL} (FALCÃO — base oficial da Justiça do Trabalho)`,
     };
   }

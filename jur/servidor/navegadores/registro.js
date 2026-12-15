@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { exigeRemoto, assistidoSempre } = require('./remotos');
+const ASSISTIDOS = new Set();
 const erro = (mensagem, status = 409) => Object.assign(new Error(mensagem), { status });
 
 function criarRegistro(con, { browserbase = false, remoto = false } = {}) {
@@ -85,7 +86,9 @@ function criarRegistro(con, { browserbase = false, remoto = false } = {}) {
   return {
     preferencias, salvar, registrar, anexar, remover, requisitar, provedores, fornecedor,
     resolvidoPeloUsuario: (id) => Boolean(sessoes.get(id)?.resolvidoPeloUsuario),
-    assistido: (comando) => comando === 'stj' && (preferencias().captcha || sempreAssistido(comando)),
+    // Nenhum tribunal pede intervenção manual hoje: o único (STJ/SCON) virou dados abertos em
+    // 07/12/2026 (PRC-1476). O mecanismo fica para o próximo que precisar.
+    assistido: (comando) => ASSISTIDOS.has(comando) && (preferencias().captcha || sempreAssistido(comando)),
     opcoes: (id) => { const s = sessoes.get(id); return s && { acompanhar: s.acompanhar, captcha: s.captcha, provedor: s.provedor }; },
     listar: (pool) => [...sessoes.values()].map((s) => ({
       id: s.id, comando: s.comando, status: s.status, acompanhar: s.acompanhar,
@@ -95,4 +98,4 @@ function criarRegistro(con, { browserbase = false, remoto = false } = {}) {
     fechar: () => { for (const id of sessoes.keys()) remover(id); },
   };
 }
-module.exports = { criarRegistro };
+module.exports = { criarRegistro, ASSISTIDOS };

@@ -19,7 +19,9 @@ RUN npm ci --omit=dev
 RUN npx playwright install --with-deps chromium && chown -R node:node /ms-playwright
 
 # STJ exige Chromium com janela. Display virtual compartilhado, sem porta VNC/CDP pública.
-RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth && rm -rf /var/lib/apt/lists/* \
+# poppler-utils (pdftotext): texto dos acórdãos que o STJ publicou sem íntegra nos dados abertos
+# (STJComplemento.js) e dos PDFs do TJMS.
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth poppler-utils && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
 COPY jur/ ./

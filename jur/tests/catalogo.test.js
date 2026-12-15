@@ -16,9 +16,11 @@ describe('catalogo', () => {
   });
 
   it('marca tribunal bloqueado como indisponivel', () => {
-    const stj = catalogo.obter('stj');
-    assert.strictEqual(stj.estado, 'sem-acesso');
-    assert.strictEqual(stj.disponivel, false);
+    const tjrn = catalogo.obter('tjrn');
+    assert.strictEqual(tjrn.estado, 'sem-acesso');
+    assert.strictEqual(tjrn.disponivel, false);
+    // STJ saiu da lista em 07/12/2026: o padrão virou os dados abertos (PRC-1476).
+    assert.strictEqual(catalogo.obter('stj').disponivel, true);
   });
 
   it('identifica os novos tribunais de contas por nome e UF', () => {

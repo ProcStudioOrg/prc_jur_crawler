@@ -371,9 +371,9 @@
       fechar.textContent = 'Fechar';
       fechar.addEventListener('click', () => { painel.hidden = true; });
       acoes.append(incluir, fechar);
-      // So o STJ tem tentativa assistida (servidor/navegadores/registro.js). O botao leva ao
-      // painel Navegadores, onde a opcao de captcha manual mora.
-      if (t.comando === 'stj' && !t.assistido) {
+      // Tribunal com tentativa assistida (`assistivel`, de servidor/navegadores/registro.js).
+      // O botao leva ao painel Navegadores, onde a opcao de captcha manual mora.
+      if (t.assistivel && !t.assistido) {
         const captcha = document.createElement('button');
         captcha.type = 'button'; captcha.className = 'botao-secundario ficha-captcha';
         captcha.textContent = 'Tentar com CAPTCHA manual';

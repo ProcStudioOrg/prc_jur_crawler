@@ -68,7 +68,8 @@ navegadores remotos os dois respondem. Medido em 13/10/2026 com a imagem de prod
 | IP do servidor | 403 | conexão recusada |
 | Kernel, sem stealth | 200 (10 de 11 sessões; 1 caiu em IP bloqueado) | 10 resultados |
 | Kernel, com stealth | 403 (proxy residencial bloqueado) | 10 resultados |
-| Steel, sem proxy pago | 200 (7 de 7) | 10 resultados |
+| Steel, sem proxy pago | 200 (7 de 7) em 13/10; 403 em 3 de 3 em 02/12 (faixa 128.14.93.x) | 10 resultados |
+| Steel, com proxy (`useProxy`) | 200 (02/12/2026) | — |
 | STJ, qualquer caminho sem resolvedor | — | desafio interativo do Cloudflare |
 | STJ, Steel com `solveCaptcha` | — | 10 acórdãos em 52s (desafio resolvido em ~60-80s) |
 
@@ -77,8 +78,10 @@ CDP ao crawler (`JUR_BROWSER_CDP`) e encerra a sessão no fim. Ordem por custo:
 **Kernel** (US$0,06/h, cobrança por segundo, US$5/mês de crédito no plano Developer,
 5 simultâneos) e **Steel** de reserva (US$0,10/h por minuto arredondado, US$30 de
 crédito único, 10 simultâneos). A reserva entra quando a sessão não abre, o CDP não
-conecta ou o tribunal recusa o IP sorteado (403, `ERR_HTTP2_PROTOCOL_ERROR`). Stealth,
-proxy pago ficam desligados. O solver de CAPTCHA liga só no STJ, só na Steel (perfil
+conecta ou o tribunal recusa o IP sorteado (403, `ERR_HTTP2_PROTOCOL_ERROR`). Stealth
+fica desligado. O proxy pago da Steel liga só nos comandos do Falcão (perfil em
+`remotos.js`): desde dezembro de 2026 o CloudFront recusa a faixa de IP da Steel sem proxy
+e aceita com proxy; a Kernel continua sem proxy na ordem padrão. O solver de CAPTCHA liga só no STJ, só na Steel (perfil
 `stj` em `remotos.js`): o STJ abre sempre acompanhado, o painel abre sozinho e, se o
 solver não liberar em 150s, a busca pausa para o usuário resolver na tela. Detalhes em
 [`CLAUDE-STJ.md`](../jur/CLAUDE-STJ.md).
@@ -95,6 +98,11 @@ solver não liberar em 150s, a busca pausa para o usuário resolver na tela. Det
 
 Configuração: `KERNEL_API_KEY`, `STEEL_API_KEY` e opcionalmente `JUR_NAVEGADOR_REMOTO`
 (ordem, padrão `kernel,steel`) no `infra/.env`.
+
+Kernel em pausa: desde 02/12/2026 a chave da Kernel responde 401 (plano esgotado, sem
+renovação por ora). Produção roda com `JUR_NAVEGADOR_REMOTO=steel` no `infra/.env` do h2;
+o código e a chave da Kernel continuam no lugar. Para reativar, renovar o plano e apagar
+essa linha (volta ao padrão `kernel,steel`).
 
 ## Browserbase, Stagehand e Skyvern
 

@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const { test, before, after } = require('node:test');
 const { chromium } = require('playwright');
 const { fixture } = require('./sso-fixture');
+// Desde PRC-1476 nenhum tribunal tem tentativa assistida; o TJMA (bloqueado) faz o papel aqui.
+require('../../servidor/navegadores/registro').ASSISTIDOS.add('tjma');
 
 let browser;
 let imagem;
@@ -295,24 +297,24 @@ test('painel e controles cabem no celular em ambos os temas', async (t) => {
   }
 });
 
-test('ativar CAPTCHA atualiza o escopo real do STJ sem recarregar a página', async (t) => {
+test('ativar CAPTCHA atualiza o escopo real do tribunal assistivel sem recarregar a página', async (t) => {
   const f = await fixture();
   const page = await browser.newPage();
   page.setDefaultTimeout(6000);
   t.after(async () => { await page.close(); await f.close(); });
   await f.login(page);
-  await page.locator('.chip-tribunal[data-comando="stj"]').waitFor();
-  assert.equal(await page.evaluate(() => window.jurEscopo.escopo().includes('stj')), false);
+  await page.locator('.chip-tribunal[data-comando="tjma"]').waitFor();
+  assert.equal(await page.evaluate(() => window.jurEscopo.escopo().includes('tjma')), false);
   const indisp = async () => Number((/(\d+) indispon/.exec(await page.locator('#disponibilidade .placar').innerText()) || [])[1]);
   const antes = await indisp();
   await expandir(page);
   await page.check('#navegadores-captcha');
-  await page.waitForFunction(() => window.jurEscopo.escopo().includes('stj'));
-  const chipStj = page.locator('.chip-tribunal[data-comando="stj"]');
-  assert.equal(await chipStj.getAttribute('data-e'), 'assistido');
-  assert.equal(await chipStj.locator('.sel').getAttribute('aria-disabled'), null);
+  await page.waitForFunction(() => window.jurEscopo.escopo().includes('tjma'));
+  const chipTjma = page.locator('.chip-tribunal[data-comando="tjma"]');
+  assert.equal(await chipTjma.getAttribute('data-e'), 'assistido');
+  assert.equal(await chipTjma.locator('.sel').getAttribute('aria-disabled'), null);
   assert.equal(await indisp(), antes - 1);
   await page.uncheck('#navegadores-captcha');
-  await page.waitForFunction(() => !window.jurEscopo.escopo().includes('stj'));
-  assert.equal(await chipStj.getAttribute('data-e'), 'sem-acesso');
+  await page.waitForFunction(() => !window.jurEscopo.escopo().includes('tjma'));
+  assert.equal(await chipTjma.getAttribute('data-e'), 'sem-acesso');
 });

@@ -68,3 +68,43 @@ já vem com ementa **e inteiro teor**. Flags `-v`/`--headed` são ignoradas.
 - Permalink de qualquer decisão: `https://jurisprudencia.tjpa.jus.br/documento/<id>`
   (id interno = `9999` + nº do acórdão exibido na interface).
 - Verificação de resultados: ver `skills/TJPA-VERIFICACAO.md`.
+
+## ⚠️ "TJPA fora do ar" — quando a falha é do servidor deles
+
+Desde a **1.5.7**, o Navigator chama pelo nome a falha que vem do lado do tribunal:
+
+```
+TJPA fora do ar: /bff/api/decisoes/buscar respondeu HTTP 400 em 3 tentativas
+(erro do servidor do tribunal; a tela do portal falha igual): Falha ao buscar decisões.
+Erro: Falha ao buscar decisões: Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found.
+```
+
+O Kaizen lê "fora do ar" como `portal_fora` — "não é o crawler". Antes isso subia como
+`HTTP 400 for …` cru, que caía em `desconhecido`, a única classe que a sentinela **não**
+retenta (falha 260 do FFD, 03/12/2026).
+
+**O caso que originou a regra:** em 03/12/2026 o nome do índice do Elasticsearch do TJPA
+ficou com o **placeholder do Spring sem resolver** no deploy deles, e nenhuma busca existe
+enquanto isso durar — com qualquer filtro, em `/buscar`, `/buscar-por-numero-processo` e
+`/buscar-por-numero-documento`. Medido no mesmo dia:
+
+| medição | resultado |
+|---|---|
+| `curl -X POST …/buscar -d '{"pesquisaLivre":"dano moral"}'` | HTTP 400, mesma mensagem |
+| idem com os headers da tela (Origin/Referer/UA do Chrome) | HTTP 400, mesma mensagem |
+| a **própria tela** do portal (Chromium, "dano moral" + Pesquisar) | HTTP 400 no DevTools; a página fica **vazia, sem avisar o usuário** |
+| `GET /bff/api/decisoes/filtros` | HTTP 200, 97 kB |
+
+Layout idêntico aos prints de `human-codegen/TJPA/` — nada mudou na tela, e por isso os
+prints **não** foram refeitos.
+
+🔴 **Separação medida — nem todo 4xx é "fora do ar":** 4xx costuma ser contrato, isto é,
+pedido NOSSO errado, e tem de continuar aparecendo como bug nosso. Só vira `portal_fora`
+com evidência de infraestrutura na mensagem do envelope (índice ausente, placeholder não
+resolvido, nó do Elasticsearch fora) — nenhum valor de filtro consegue provocá-la. Um 400
+por `sortBy`/relator/data inválidos sobe cru, **sem retentativa**, porque repetir o mesmo
+pedido não muda a resposta; 5xx e prazo/rede repetem (3 tentativas, backoff 3 s/6 s).
+
+🔴 `buscarPorDocumento` tenta as duas formas do id (`83002` e `999983002`) e engole a recusa
+de **uma** delas; portal fora do ar agora **sobe**. Dizer "não encontrado" porque a base não
+respondeu seria inventar ausência de julgado — o que a `jur-verificador` existe para impedir.

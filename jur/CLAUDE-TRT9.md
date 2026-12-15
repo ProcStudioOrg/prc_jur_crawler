@@ -135,6 +135,17 @@ Consequências práticas:
   aqui *tribunal diferente é o mesmo host*.
 - `429` é classificado como **`bloqueio`** pelo `tests/smoke.js`, não como `erro` — a ação certa
   é **esperar**, não depurar seletor. Ver `skills/fixer/SKILL.md` §4.
+- **A consulta por número não devolve mais zero quando a base cala** (28/11/2026). O
+  `FalcaoChecker` varre as 4 coleções em sequência — justamente o padrão que o 429 pega.
+  Até a 1.5.1, o erro de cada coleção ficava em `documentos[].erro` e sumia no cálculo
+  final: a resposta saía `encontrado: false` **sem erro nenhum**. Era isso que a sentinela
+  registrava como `trt9|vazio_suspeito` (falha 43 do FFD, 5 noites entre 25/10 e
+  28/11/2026) e, pior, era isso que um agente leria como "o processo não existe". Agora:
+  **nenhum achado + alguma coleção com erro = exceção** ("a base não respondeu em N de 4
+  coleções — não dá para afirmar que X não existe"); achou numa e outra falhou = responde
+  com `avisos` de que a trajetória entre graus pode estar incompleta; e só coleção que
+  **respondeu** vazio continua virando `encontrado: false`. Coberto em
+  `tests/falcao-checker.test.js` (offline).
 
 
 ### 1. CloudFront bloqueia User-Agent de robô — inclusive headless
@@ -144,12 +155,36 @@ tudo passa. `FalcaoNavigator.USER_AGENT` não é decorativo — não troque por 
 
 ### 2. `sessionId` é obrigatório e validado por FORMATO
 Todo request precisa de `sessionId=_XXXXXXX` — underscore + **exatamente 7** alfanuméricos.
-`_x1`, `_abc`, `abcdefg`, `_aaaaaaaa` → HTTP 200 com
-`{"userMessage":"Tentativa inválida de acesso ao sistema"}`. Não precisa ser sessão real.
+`_x1`, `_abc`, `abcdefg`, `_aaaaaaaa` → `{"userMessage":"Tentativa inválida de acesso ao
+sistema"}`. Não precisa ser sessão real.
 
-### 3. Erro de negócio vem com HTTP 200
-O Falcão nunca devolve 4xx para erro de uso: devolve 200 com `{"userMessage": "..."}`.
-Quem só checar `statusCode` vai processar erro como sucesso. O navigator converte em exceção.
+### 3. 🔴 Erro de uso vem com HTTP **403** (era 200) — e erro DELE vem vestido de 400
+
+Atualizado em **06/12/2026**. O envelope é o mesmo nos dois casos
+(`{userMessage, developerMessage}`); o que muda é o conteúdo. Medido no TRT9, pedidos
+espaçados de 2,5 s, egresso direto:
+
+| Pedido | Resposta | `developerMessage` |
+|---|---|---|
+| `size=7` | **403** "Seu usuário não tem autorização para realizar pesquisas com páginas de tamanho 7!" | vazio |
+| `page=99` | **403** "...além da página 20! Adicione mais filtros..." | vazio |
+| `sessionId=x` | **403** "Tentativa inválida de acesso ao sistema" | vazio |
+| rajada | **429** "Too Many Requests" | vazio |
+| (sentinela de 05/12, falha 280) | **400** "Erro ao tentar processar a sua solicitação! Entre em contato com o suporte." | **"Request execution cancelled"** |
+
+A regra que sai da tabela: **quando a culpa é nossa, ele diz o que está errado e deixa
+`developerMessage` vazio; quando é dele, manda a genérica de suporte e põe o estado interno
+no campo de desenvolvedor.** O último caso é o 500 dele vestido de 400 — os mesmos filtros
+devolveram 2.265 acórdãos no dia seguinte.
+
+✅ Desde a **1.5.11** o Navigator separa os dois: `Falcão recusou a consulta: <msg>` (sem
+retry, é nosso) e **`Falcão fora do ar: ...`** (`portal_fora`, retentado pela sentinela).
+⚠️ Duas armadilhas de status, as duas no mesmo 403:
+- o 403 **com** o envelope dele é recusa NOSSA — e por isso o número **não** entra na
+  mensagem: o Kaizen lê "403" como `bloqueio_ip`, e erro de contrato nosso chegaria ao painel
+  como "bloquearam nosso IP";
+- o 403 **sem** o envelope (`{"message":"Request blocked"}`) é o CloudFront, e aí `bloqueio_ip`
+  está certo — ver ressalva 1.
 
 ### 4. Teto duro de 200 resultados por consulta (usuário anônimo)
 `size` só aceita **5 ou 10**; `page` só vai até **19**. É a constante

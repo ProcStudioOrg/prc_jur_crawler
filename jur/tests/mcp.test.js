@@ -97,7 +97,7 @@ describe('mcp', () => {
   // execucao. isError precisa ficar false nos dois, senao um cliente que decide
   // "mostrar/logar/tentar de novo" pelo isError trataria uma resposta final como erro.
   it('tools/call de tribunal indisponivel NAO marca isError — e resultado legitimo', async () => {
-    const r = await rpc('tools/call', { name: 'buscar_jurisprudencia', arguments: { tribunal: 'stj', query: 'x' } });
+    const r = await rpc('tools/call', { name: 'buscar_jurisprudencia', arguments: { tribunal: 'tjrn', query: 'x' } });
     assert.strictEqual(r.result.isError, false);
     assert.match(r.result.content[0].text, /indispon/i);
   });

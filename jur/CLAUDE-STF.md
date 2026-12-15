@@ -204,13 +204,34 @@ passthrough de Elasticsearch, mais `GET /api/admin/loadConfig` (ministros em exe
 13. **`informativos` chama-se `novo_informativo` no índice.** Só importa para quem montar a
     query na mão; o crawler já traduz.
 
+14. **`portal.stf.jus.br` está EM MANUTENÇÃO desde 07/12/2026 — e a jurisprudência não.**
+    São hosts diferentes, e só o portal caiu. Qualquer consulta a `listarProcessos.asp`
+    (inclusive a raiz do portal) responde `302` para
+    `http://portal.stf.jus.br.s3-website-sa-east-1.amazonaws.com` — bucket S3, **HTTP puro**,
+    com o comunicado "Indisponibilidade Temporária do Portal do STF", sem prazo de volta.
+    Duas armadilhas, as duas já tratadas (print e medições em
+    `human-codegen/STF/04-consulta-processual/04-portal-em-manutencao.txt`):
+    - o salto é para `http:` e `https.request` o recusa com `Protocol "http:" not supported`
+      — erro do **Node**, não do STF. `_get` escolhe o módulo pelo protocolo, para em 5
+      saltos e não leva o cookie do WAF para fora de `jurisprudencia.stf.jus.br`;
+    - "não redirecionou para `detalhe.asp`" **deixou de significar "processo não existe"**.
+      `STFNavigator.manutencaoDoPortal()` lê a URL final e separa os três estados; o erro sai
+      com o prefixo `STF fora do ar:`, que o Kaizen classifica como `portal_fora`.
+
+    O que fica indisponível é só o que **depende do portal**: a prova de **autuação** e a
+    ponte **CNJ → classe+número**. Por isso `-n <CNJ de 20 dígitos>` **erra** enquanto durar
+    a manutenção (é o único caminho; devolver "não encontrado" seria dizer que um processo
+    real é inventado), enquanto `-n "<CLASSE NÚMERO>"` continua respondendo pela base de
+    jurisprudência, com `portalIndisponivel: true` e a ressalva de que a autuação não foi
+    conferida. Busca, facetas, paginação e inteiro teor não foram afetados.
+
 ## Mapeamento
 
-`human-codegen/STF/` — 4 módulos, 24 prints, 77 arquivos, `INDEX.md` sem pendências:
+`human-codegen/STF/` — 4 módulos, 28 prints, 81 arquivos, `INDEX.md` sem pendências:
 
 | Módulo | O que é | Status |
 |---|---|---|
 | `01-jurisprudencia/` | a SPA (4 bases, operadores, facetas, API) | **implementado** |
 | `02-repercussao-geral/` | portal ASP de acompanhamento dos temas de RG | mapeado, não implementado (a RG *citável* está no módulo 01) |
 | `03-sumulas/` | "Aplicação das Súmulas no STF" (portal ASP) | mapeado, não implementado |
-| `04-consulta-processual/` | `listarProcessos.asp` — a base do `Checker` | **implementado** |
+| `04-consulta-processual/` | `listarProcessos.asp` — a base do `Checker` | **implementado** (portal em manutenção desde 07/12/2026: ressalva 14) |

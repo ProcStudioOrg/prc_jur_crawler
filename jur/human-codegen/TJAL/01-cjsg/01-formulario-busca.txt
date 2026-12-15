@@ -120,6 +120,57 @@ Ambos vêm acompanhados de hiddens de seleção (`agenteSelectedEntitiesList`,
 `contadoragente`, `contadorMaioragente` e os equivalentes de `juizProlator`) que
 o POST precisa enviar mesmo vazios — estão em `CAMPOS_BASE`.
 
+~~CLI: `-r/--relator` preenche `nmAgente` e os contadores vão em `0`.~~
+
+**Correção de 01/12/2026 — `nmAgente` sozinho NÃO filtra NADA.** Medido com
+`dano moral` em ago/2026, 2º grau, acórdãos:
+
+```
+sem relator                         1.416
+nmAgente = nome certo               1.416
+nmAgente = nome SEM acento          1.416
+nmAgente = "Zzzz Nao Existe Xyz"    1.416   <- nome inventado filtra igual ao certo
+entidade codigoCr=11460 (popup)       190   <- 20/20 cards da relatora pedida
+```
+
+Quem filtra é a ENTIDADE escolhida no popup "Relatores" (lupa
+`imagens/spw/botProcurar.gif` ao lado do campo). Capturado no Playwright: o
+popup é `jsp/search/searchAgente.jsp` em **iframe**, tem campo e botão
+"Procurar" próprios, lista o cadastro inteiro (**459 registros**) e filtra por
+trecho — `Pirau` deixa 2 linhas (`01.03-relator-popup-entidades.png`). Marcadas
+as duas e clicado "Selecionar", o formulário fica com
+`Relator(a): 2 Registros selecionados` (`01.04-form-relator-selecionado.png`) e
+os hiddens preenchidos:
+
+```
+agenteSelectedEntitiesList=DivID=divagente11460;11460;^dados.agentes[0].codigoCr=11460
+  ^dados.agentes[0].codigoTr=11460^dados.agentes[0].nmAgente=Ju%25EDza%2520Conv.%2520...$
+  DivID=divagente2048;2048;^dados.agentes[1]...$
+contadoragente=2   contadorMaioragente=2
+nmAgente=2 Registros selecionados        (com UMA entidade: o nome dela + codigoCr/codigoTr)
+dados.agentes[0].codigoCr=11460  dados.agentes[0].codigoTr=11460  dados.agentes[0].nmAgente=...
+```
+
+⚠️ A tela escapa o nome em **ISO-8859-1** duplamente (`%25EDza` = `í` em latin1);
+o crawler escapa em UTF-8. Medido: **não muda o resultado** — quem filtra são os
+códigos, e o POST com a forma UTF-8 devolve os mesmos 190 com 20/20 cards da
+relatora. Se um dia o total mudar com a mesma entidade, olhe este parágrafo.
+
+A grid só lista depois que o autocomplete
+(`AjaxServlet.ajax?tagId=agente&property=nmAgente&value=<trecho>&…InputSelectAutoComplete`)
+rodou na MESMA JSESSIONID: sem ele, `searchAgente.jsp` devolve HTTP 200 com zero
+linhas. ✅ **Acento não conta na grid** (`Piraua` = `Pirauá`) — ao contrário do
+TJMS. Um magistrado tem mais de uma entidade (11460 e 2048 são a mesma pessoa).
+
+O crawler faz exatamente isso em `TJALNavigator.resolverRelatores`.
+
+📌 **Pendência medida, não resolvida:** o submit da PRÓPRIA TELA em Chromium
+headless, com a entidade selecionada, devolveu a tela de consulta de volta em
+vez do resultado (duas tentativas, 01/12/2026). O caminho HTTP do crawler
+(`resultadoCompleta.do` com todos os `CAMPOS_BASE`) responde normalmente nas
+mesmas condições — por isso não há print do resultado filtrado aqui. Fica
+registrado como **não explicado**, não como "a tela está quebrada".
+
 ## §6 — Combos-árvore: classe, assunto, seção
 
 ⚠️ **PENDÊNCIA DECLARADA — não enumerados** (mesma pendência do TJAC e do TJAM).

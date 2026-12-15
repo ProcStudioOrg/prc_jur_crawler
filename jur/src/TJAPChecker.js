@@ -3,6 +3,7 @@ const https = require('https');
 const { TJAPNavigator } = require('./TJAPNavigator');
 const TJAPCrawler = require('./TJAPCrawler');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Verificacao de julgado do TJAP por numero de processo.
@@ -28,12 +29,12 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_tjap/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 class TJAPChecker {
   constructor(options = {}) {
     this.log = options.log ?? (() => {});
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.crawler = options.crawler ?? new TJAPCrawler({ log: this.log });
     this.navigator = options.navigator ?? this.crawler.navigator;
   }
@@ -104,11 +105,11 @@ class TJAPChecker {
   consultarDataJud(numero) {
     const soDigitos = String(cnj.normalizar(numero) || '').replace(/\D/g, '');
     const body = JSON.stringify({ size: 1, query: { match: { numeroProcesso: soDigitos } } });
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${this.apiKey}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(body),
         },
@@ -119,7 +120,7 @@ class TJAPChecker {
         res.on('end', () => {
           const txt = Buffer.concat(chunks).toString('utf8');
           if (res.statusCode !== 200) {
-            return reject(new Error(`DataJud HTTP ${res.statusCode}: ${txt.slice(0, 200)}`));
+            return reject(datajudKey.erroHttp(res.statusCode, txt, 200));
           }
           let j; try { j = JSON.parse(txt); } catch { return reject(new Error('DataJud devolveu nao-JSON')); }
           const hit = j?.hits?.hits?.[0]?._source;
@@ -138,7 +139,7 @@ class TJAPChecker {
       req.on('timeout', () => req.destroy(new Error('Timeout no DataJud')));
       req.on('error', reject);
       req.write(body); req.end();
-    });
+    }), this.apiKey);
   }
 
   /**

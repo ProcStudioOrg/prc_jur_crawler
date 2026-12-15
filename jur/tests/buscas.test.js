@@ -102,8 +102,8 @@ describe('rotas de busca', () => {
     assert.ok(stf.resumo.length > 10);
     assert.strictEqual(stf.capacidades.juizados.estado, 'nao-existe');
     assert.strictEqual(stf.capacidades.termo.estado, 'funciona');
-    const stj = tribunais.find((t) => t.comando === 'stj');
-    assert.strictEqual(stj.capacidades.termo.estado, 'nao-funciona');
+    const tjrn = tribunais.find((t) => t.comando === 'tjrn');
+    assert.strictEqual(tjrn.capacidades.termo.estado, 'nao-funciona');
   });
   it('cria busca e devolve 202 com id', async () => {
     const r = await criar({ tribunal: 'stf', query: 'aposentadoria' });
@@ -119,7 +119,7 @@ describe('rotas de busca', () => {
   });
 
   it('recusa tribunal indisponivel com 409 e explica', async () => {
-    const r = await criar({ tribunal: 'stj', query: 'x' });
+    const r = await criar({ tribunal: 'tjrn', query: 'x' });
     assert.strictEqual(r.status, 409);
     const corpo = await r.json();
     assert.match(corpo.erro, /indispon/i);

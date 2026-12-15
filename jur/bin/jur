@@ -970,8 +970,8 @@ program
 
 program
   .command('carf')
-  .description('Search CARF (contencioso administrativo tributario federal) — Solr publico, API direta')
-  .option('-q, --query <text>', 'Search query (Solr: espaco = E implicito, NOT, -, "frase", "frase"~N, *; OR e IGNORADO)')
+  .description('Search CARF (contencioso administrativo tributario federal) — API publica da Pesquisa de Acordaos')
+  .option('-q, --query <text>', 'Search query (espaco = E implicito, OR = OU, NOT, -, "frase", curinga *)')
   .option('-n, --numero <numero>', 'Consulta direta por numero de PROCESSO administrativo fiscal (CARFChecker)')
   .option('--decisao <numero>', 'Consulta direta por numero de DECISAO (acordao/resolucao, ex. 2802-000.639)')
   .option('-di, --data-inicio <date>', 'Data da SESSAO de julgamento — inicio (DD/MM/YYYY)')
@@ -981,13 +981,13 @@ program
   .option('-s, --secao <nome>', 'Secao de julgamento — string exata do facet (use --listar)')
   .option('--camara <nome>', 'Camara — string exata do facet')
   .option('--turma <nome>', 'Turma — string exata do facet')
-  .option('--materia <nome>', 'Materia/tributo — string exata do facet')
+  .option('--materia <nome>', 'EXTINTO na base nova (28/11/2026): o campo materia saiu da API — usar da erro')
   .option('-r, --relator <nome>', 'Relator(a) — string EXATA do facet (dados sujos; use --listar)')
   .option('-ord, --ordenacao <tipo>', 'Sort: relevancia (default), recentes', 'relevancia')
-  .option('--listar', 'Lista o dominio dos filtros (secao, camara, turma, materia, relator, anos) com contagens')
-  .option('--full-text', 'Inclui o inteiro teor no JSON de resultados (ja vem na busca, sem custo extra)')
-  .option('--fetch-inteiro-teor', 'Grava o inteiro teor de cada resultado como .txt')
-  .option('--pdf', 'Com --fetch-inteiro-teor: grava tambem o PDF original (1 GET por documento)')
+  .option('--listar', 'Lista o dominio dos filtros (secao, camara, turma, relator, anos) com contagens')
+  .option('--full-text', 'Inclui os TRECHOS do destaque no JSON (a API nao expoe mais o texto integral)')
+  .option('--fetch-inteiro-teor', 'Grava o PDF (inteiro teor) e o .txt de ementa+decisao de cada resultado')
+  .option('--pdf', 'Com --fetch-inteiro-teor: grava SO o PDF original (1 GET por documento)')
   .option('--output-dir <dir>', 'Directory for downloaded inteiro teor files', './resultados/carf')
   .option('--verificar [amostra]', 'Audit results: re-query N sampled decisoes (default 5)')
   .option('--max-results <number>', 'Maximum total results to collect')
@@ -1028,7 +1028,7 @@ program
       }
 
       log('='.repeat(60));
-      log('CARF Jurisprudencia Crawler — Solr publico (API direta)');
+      log('CARF Jurisprudencia Crawler — API publica da Pesquisa de Acordaos');
       log('='.repeat(60));
       log(`Query: ${opts.query}`);
       log(`Data Sessao: ${opts.dataInicio || '-'} a ${opts.dataFim || '-'}`);
@@ -1040,7 +1040,7 @@ program
 
       const crawler = new CARFCrawler({
         timeout: 60000,
-        // o inteiro teor ja vem na busca: gravar em disco nao custa request extra
+        // os trechos do destaque vem na busca: anexa-los nao custa request extra
         includeFullText: !!opts.fullText || !!opts.fetchInteiroTeor,
         log,
       });
@@ -1065,7 +1065,7 @@ program
 
       log('='.repeat(60));
       log(`Total results collected: ${results.length}`);
-      if (results.totalResults) log(`Total results on server: ${results.totalResults} (exato)`);
+      if (results.totalResults) log(`Total results on server: ${results.totalResults}`);
 
       let verificacao = null;
       if (opts.verificar) {
@@ -1078,8 +1078,9 @@ program
 
       if (opts.fetchInteiroTeor) {
         const outputDir = path.resolve(opts.outputDir);
-        log(`\nGravando inteiro teor de ${results.length} resultados...`);
-        const formats = opts.pdf ? ['txt', 'pdf'] : ['txt'];
+        log(`\nGravando PDF/ementa de ${results.length} resultados...`);
+        // o texto integral saiu da API: o inteiro teor e o PDF, e o .txt leva ementa + decisao
+        const formats = opts.pdf ? ['pdf'] : ['pdf', 'txt'];
         const downloaded = await crawler.fetchInteiroTeorBatch(results, outputDir, { log, formats });
         const successCount = downloaded.filter(r => r.arquivo).length;
         const failCount = downloaded.filter(r => !r.arquivo).length;
@@ -4217,10 +4218,10 @@ program
 
 program
   .command('stj')
-  .description('Search STJ (Superior Tribunal de Justica) jurisprudence via SCON')
+  .description('STJ: busca nos DADOS ABERTOS do STJ (indice local, desde 04/01/2021). O SCON (bloqueado pelo Cloudflare) fica em --scon')
   .option('-q, --query <text>', 'Pesquisa livre (operadores nativos: e, ou, nao, adj, prox, mesmo, com, $)')
-  .option('-n, --numero <numero>', 'Consulta direta: "REsp 1809043" | 2019/0116080-0 | no CNJ (usa o STJChecker)')
-  .option('--base <base>', 'DESAMBIGUACAO 1 (tipo de documento): acordao (default), monocratica, sumula, informativo, tese', 'acordao')
+  .option('-n, --numero <numero>', 'Consulta direta: "REsp 1809043" | "AgInt no REsp 1809043" | 2019/0116080-0 (confere no arquivo oficial)')
+  .option('--base <base>', 'DESAMBIGUACAO 1 (tipo de documento): acordao (default), monocratica, todas (SCON: sumula, informativo, tese)', 'acordao')
   .option('-oj, --orgao <orgaos>', 'DESAMBIGUACAO 2 (orgao julgador), virgula: T1..T6, S1..S3, CE, PS, VP (ou "terceira-turma")')
   .option('-s, --secao <secao>', 'Atalho de orgao: 1|publico, 2|privado, 3|penal, corte (Secao + suas Turmas)')
   .option('-di, --data-inicio <date>', 'Judgment start date (DD/MM/YYYY)')
@@ -4228,7 +4229,7 @@ program
   .option('-dpi, --data-pub-inicio <date>', 'Publication start date (DD/MM/YYYY)')
   .option('-dpf, --data-pub-fim <date>', 'Publication end date (DD/MM/YYYY)')
   .option('--ementa <text>', 'Termos restritos ao campo Ementa (em vez de todo o espelho)')
-  .option('-r, --relator <codigo>', 'Codigo do ministro (ver --listar-ministros)')
+  .option('-r, --relator <nome>', 'Ministro relator: nome ou trecho, sem acento serve (no --scon: codigo do ministro)')
   .option('-cl, --classe <sigla>', 'Classe do processo, ex.: RESP, ARESP, HC')
   .option('--uf <uf>', 'UF de origem do processo, ex.: SP')
   .option('-p, --processo <numero>', 'Filtro por numero DENTRO da busca (use -n para consulta direta)')
@@ -4252,9 +4253,36 @@ program
   .option('--headed', 'Ignored: o SCON JA roda headful')
   .option('--headless', 'Forca modo headless — o Cloudflare do STJ costuma BLOQUEAR; use so para testar se caiu')
   .option('--json', 'Quiet mode: suppress logs, output JSON summary only')
+  .option('--scon', 'Usa o SCON (portal antigo, BLOQUEADO pelo Cloudflare desde 27/07/2026) em vez dos dados abertos')
+  .option('--sync', 'Sincroniza o indice local com dadosabertos.web.stj.jus.br (integras desde 04/01/2021 + espelhos)')
+  .option('--refazer-dias <n>', 'Com --sync: baixa de novo os ultimos N dias de publicacao (o STJ completa textos depois)', '30')
+  .option('--limite-dias <n>', 'Com --sync: no maximo N dias novos nesta rodada')
+  .option('--sem-espelhos', 'Com --sync: nao baixa os espelhos de acordaos')
+  .option('--sem-complemento', 'Com --sync: nao completa os textos que o STJ publicou sem integra (PDF do julgamento eletronico e DJEN)')
+  .option('--complementar-dias <n>', 'Com --sync: completa os textos ausentes dos ultimos N dias', '45')
+  .option('--complementar', 'Completa os textos ausentes do indice: acordao pelo PDF do julgamento eletronico do STJ, decisao pelo DJEN')
+  .option('--complementar-desde <AAAA-MM-DD>', 'Com --complementar: desde esta data de publicacao (padrao 2026-01-01)')
+  .option('--complementar-ate <AAAA-MM-DD>', 'Com --complementar: ate esta data de publicacao')
+  .option('--complementar-limite <n>', 'Com --complementar: no maximo N acordaos nesta rodada')
+  .option('--complementar-intervalo <ms>', 'Com --complementar: intervalo entre pedidos ao STJ (padrao 4300; o STJ limita ~15 por minuto)')
+  .option('--estatisticas', 'Mostra o que o indice local tem (periodo, totais, ultima sincronizacao)')
+  .option('--indice <arquivo>', 'Arquivo SQLite do indice (default: $JUR_STJ_INDICE ou ~/.local/share/jur/stj-dados-abertos.sqlite)')
   .action(async (opts) => {
     const jsonMode = opts.json;
     const log = jsonMode ? () => {} : console.log.bind(console);
+    const STJDadosAbertosCLI = require('../src/STJDadosAbertosCLI');
+    if (!STJDadosAbertosCLI.deveUsarScon(opts)) {
+      try {
+        process.exit(await STJDadosAbertosCLI.executar(opts, { log, jsonMode }));
+      } catch (error) {
+        if (jsonMode) {
+          process.stdout.write(JSON.stringify({ success: false, error: error.message }) + '\n');
+          process.exit(1);
+        }
+        console.error('Erro:', error.message);
+        process.exit(1);
+      }
+    }
     // O default e HEADFUL de proposito: nenhuma variante de headless atravessa
     // o desafio Cloudflare do scon.stj.jus.br (ver CLAUDE-STJ.md).
     const headless = !!opts.headless;

@@ -40,3 +40,4 @@
 | 01 | Consulta processual e o checker | [`01-consulta-processual-e-o-checker.txt`](04-consulta-processual/01-consulta-processual-e-o-checker.txt) | [`01.01-detalhe-por-classe-numero.png`](04-consulta-processual/01.01-detalhe-por-classe-numero.png) |
 | 02 | Detalhe por numero unico | [`02-detalhe-por-numero-unico.txt`](04-consulta-processual/02-detalhe-por-numero-unico.txt) | [`02.01-detalhe-por-numero-unico.png`](04-consulta-processual/02.01-detalhe-por-numero-unico.png) |
 | 03 | Processo inexistente | [`03-processo-inexistente.txt`](04-consulta-processual/03-processo-inexistente.txt) | [`03.01-processo-inexistente.png`](04-consulta-processual/03.01-processo-inexistente.png) |
+| 04 | Portal em manutencao | [`04-portal-em-manutencao.txt`](04-consulta-processual/04-portal-em-manutencao.txt) | [`04.01-portal-em-manutencao.png`](04-consulta-processual/04.01-portal-em-manutencao.png) |

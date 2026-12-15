@@ -33,6 +33,39 @@ const ORIGIN = 'https://juris.tjro.jus.br';
 const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
+/**
+ * 🔴 O CABEÇALHO INTEIRO DA SPA, NÃO SÓ O User-Agent — o gate do STIC mudou.
+ *
+ * Medido em 06/12/2026 (debian2, mesmo IP, seis pedidos alternados espaçados de 3 s,
+ * `curl`, idêntico payload):
+ *
+ * ```
+ * UA de Chrome + Accept/Origin/Referer                      -> HTTP 200 text/html
+ *                                                              "STIC - Página Bloqueada"  3/3
+ * o mesmo + Accept-Language + Sec-Fetch-* + sec-ch-ua*      -> HTTP 200 application/json  3/3
+ * ```
+ *
+ * Determinístico nas duas direções: o WAF deixou de olhar só o `User-Agent`
+ * (ressalva 1 do `CLAUDE-TJRO.md`, de 09/08/2026) e passou a pontuar o CONJUNTO de
+ * cabeçalhos. Por isso estes campos não são enfeite: são o pedido que a própria SPA
+ * do portal faz. Não inclua `Accept-Encoding` — o Node não descomprime sozinho e a
+ * resposta viraria lixo binário em vez de JSON.
+ */
+const CABECALHOS_SPA = {
+  'User-Agent': UA,
+  'Content-Type': 'application/json',
+  Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+  Origin: ORIGIN,
+  Referer: `${ORIGIN}/`,
+  'sec-ch-ua': '"Chromium";v="140", "Not=A?Brand";v="24"',
+  'sec-ch-ua-mobile': '?0',
+  'sec-ch-ua-platform': '"macOS"',
+  'Sec-Fetch-Dest': 'empty',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Site': 'same-site',
+};
+
 /** Pausa mínima entre requisições ao backend. Ver o bloco 🔴 acima. */
 const THROTTLE_MS = 1200;
 
@@ -95,6 +128,13 @@ const OFFSET_MAX = 10000;
 /** `size`: 500 medido OK; não há teto conhecido, mas payload grande é caro. */
 const SIZE_MAX = 500;
 
+/**
+ * Prefixo das falhas em que o problema é do servidor do TJRO (prazo estourado em
+ * todas as tentativas, sem um byte de resposta). O classificador do Kaizen lê
+ * "fora do ar" como `portal_fora` — a classe que diz "não é o crawler".
+ */
+const FORA_DO_AR = 'TJRO fora do ar';
+
 class BloqueioTJROError extends Error {
   constructor(msg) {
     super(msg);
@@ -104,10 +144,17 @@ class BloqueioTJROError extends Error {
 }
 
 class TJRONavigator {
-  constructor({ timeout = 90000, log = console.log, throttleMs = THROTTLE_MS } = {}) {
+  constructor({
+    timeout = 90000, log = console.log, throttleMs = THROTTLE_MS,
+    retriesTimeout = 1, retryDelayMs = 5000,
+  } = {}) {
     this.timeout = timeout;
     this.log = log;
     this.throttleMs = throttleMs;
+    // Quantas vezes repetir um pedido que ESTOUROU O PRAZO sem um byte de resposta.
+    // Ver `_post`: é só para o timeout, nunca para bloqueio do WAF.
+    this.retriesTimeout = retriesTimeout;
+    this.retryDelayMs = retryDelayMs;
     this._ultimaRequisicao = 0;
   }
 
@@ -129,7 +176,101 @@ class TJRONavigator {
     return /^HPE_/.test(cod) || cod === 'ECONNRESET';
   }
 
+  /**
+   * O corpo é interstício de WAF no lugar do JSON? Devolve a mensagem, ou `null`.
+   *
+   * 🔴 O QUE ISTO CONSERTA (sentinela de 05/12/2026, falha 277 do FFD). O backend
+   * devolveu, três vezes, uma PÁGINA HTML com HTTP 200 — e não a "Página Bloqueada"
+   * do STIC, a única que o Navigator conhecia, mas o **desafio JS do F5/BIG-IP
+   * (TSPD)**, que até então só existia na TELA (ressalva 2 do `CLAUDE-TJRO.md`).
+   * O crawler caía no genérico `Resposta não-JSON em /search/varios_parametros/:
+   * <!DOCTYPE html>`, que o Kaizen classifica como `desconhecido` — a classe que diz
+   * "ninguém sabe" e não é retentada. Bloqueio por IP não tem conserto no crawler:
+   * tem nome, cooldown e, se persistir, egresso diferente (é o que a família Falcão
+   * faz com a Steel + proxy).
+   *
+   * Este backend **só** responde JSON. Por isso o teste não é uma lista de assinaturas
+   * de página — é a inversão: corpo HTML com 200 vindo de uma API JSON é, por
+   * definição, outra coisa respondendo no lugar dela. A mensagem carrega
+   * "bloqueio por IP", que é o que o classificador do Kaizen lê como `bloqueio_ip`.
+   *
+   * ⚠️ HTML com status de erro NÃO entra aqui: 502/503 com página de erro é o
+   * servidor dele falhando, e quem trata isso é o caminho do `HTTP <status>`.
+   */
+  static _bloqueioNoCorpo(txt, status) {
+    const ehHtml = /^\s*<(!doctype|html|\?xml)/i.test(txt);
+    if (!ehHtml) return null;
+    const amostra = txt.slice(0, 300).replace(/\s+/g, ' ').trim().slice(0, 140);
+    if (/Página Bloqueada|suspeita de robotiza/i.test(txt)) {
+      return 'O STIC respondeu a página "Página Bloqueada" com HTTP '
+        + `${status} no lugar do JSON: é bloqueio por IP do WAF do TJRO, dura dezenas de `
+        + 'minutos e piora com insistência — espere o cooldown antes de repetir.';
+    }
+    if (/CacheControl|TSPD|bobcmn|support ID/i.test(txt)) {
+      return `O F5/BIG-IP respondeu o desafio JS (TSPD) com HTTP ${status} no lugar do JSON `
+        + '— a barreira que o mapeamento media só na TELA, agora na frente da API. '
+        + 'É bloqueio por IP do nosso egresso, não mudança de contrato: espere o cooldown '
+        + `e, se persistir, troque o egresso. Começo do corpo: ${amostra}`;
+    }
+    if (status === 200) {
+      return 'O backend respondeu HTML com HTTP 200 onde só existe JSON — interstício de WAF, '
+        + `ou seja bloqueio por IP do nosso egresso, não contrato mudado. Começo do corpo: ${amostra}`;
+    }
+    return null;
+  }
+
+  /**
+   * O pedido que estourou o prazo sem receber um byte. É o único erro que `_post`
+   * repete — ver o bloco de `_post`.
+   */
+  static _erroDeTimeout(e) {
+    return e?.timeoutDeRede === true;
+  }
+
+  /**
+   * Repete o pedido que ESTOUROU O PRAZO e, se o prazo estourar em todas as
+   * tentativas, chama a coisa pelo nome: "TJRO fora do ar".
+   *
+   * 🔴 O QUE ISTO CONSERTA (sentinela de 29/11/2026, falha 238 do FFD). O backend
+   * responde a busca em **1–3 s** (medido em 30/11/2026: `usucapiao` 1,4 s,
+   * `dano moral` 2,5 s, o caso exato da sentinela — `dano moral` + janela de
+   * 30/08/2025 a 30/08/2026 + Turmas Recursais — 28.307 hits sem demora). Quando ele
+   * entra num episódio de não-resposta, um único estouro de 90 s matava a busca
+   * inteira com `Timeout em /search/varios_parametros/` — mensagem que o
+   * classificador do Kaizen lê como `timeout`/falha nossa, quando o que houve foi o
+   * servidor do tribunal não responder. É o mesmo tratamento que CARF e TCE-BA
+   * receberam na 1.5.1, e TCE-PR e TJDFT na 1.5.3.
+   *
+   * ⚠️ REPETE SÓ O TIMEOUT, NUNCA O BLOQUEIO. O rate limit por IP do WAF dura
+   * dezenas de minutos e **piora com insistência** (ver o bloco 🔴 no topo do
+   * arquivo): `BloqueioTJROError` sobe na primeira vez, sem nova tentativa. HTTP de
+   * erro e resposta não-JSON também sobem direto — não é prazo, é contrato.
+   */
   async _post(path, payload) {
+    for (let tentativa = 0; ; tentativa++) {
+      try {
+        return await this._postUmaVez(path, payload);
+      } catch (e) {
+        if (!TJRONavigator._erroDeTimeout(e) || tentativa >= this.retriesTimeout) {
+          if (TJRONavigator._erroDeTimeout(e)) {
+            throw new Error(
+              `${FORA_DO_AR}: ${path} não respondeu em ${this.timeout}ms em ` +
+                `${this.retriesTimeout + 1} tentativas (erro do servidor do tribunal; ` +
+                'o backend do JURIS responde esta busca em 1–3 s quando está no ar).',
+            );
+          }
+          throw e;
+        }
+        const espera = this.retryDelayMs * (tentativa + 1);
+        this.log(
+          `   ${path} nao respondeu em ${this.timeout}ms; nova tentativa em ${espera / 1000}s`,
+        );
+        await new Promise((r) => setTimeout(r, espera));
+      }
+    }
+  }
+
+  async _postUmaVez(path, payload) {
     await this._esperarThrottle();
     const body = JSON.stringify(payload);
     return new Promise((resolve, reject) => {
@@ -139,11 +280,7 @@ class TJRONavigator {
           path,
           method: 'POST',
           headers: {
-            'User-Agent': UA,
-            'Content-Type': 'application/json',
-            Accept: 'application/json, text/plain, */*',
-            Origin: ORIGIN,
-            Referer: `${ORIGIN}/`,
+            ...CABECALHOS_SPA,
             'Content-Length': Buffer.byteLength(body),
           },
           timeout: this.timeout,
@@ -153,16 +290,10 @@ class TJRONavigator {
           res.on('data', (c) => chunks.push(c));
           res.on('end', () => {
             const txt = Buffer.concat(chunks).toString('utf8');
-            // O bloqueio do STIC chega com HTTP **200** e corpo HTML. Sem esta
+            // O bloqueio do WAF chega com HTTP **200** e corpo HTML. Sem esta
             // checagem o JSON.parse falharia com uma mensagem que não explica nada.
-            if (/Página Bloqueada|suspeita de robotiza/i.test(txt)) {
-              return reject(
-                new BloqueioTJROError(
-                  'O WAF do TJRO bloqueou o acesso por "suspeita de robotização" (HTTP 200 com página de bloqueio). ' +
-                    'É rate limit por IP e dura dezenas de minutos — espere antes de repetir.',
-                ),
-              );
-            }
+            const bloqueio = TJRONavigator._bloqueioNoCorpo(txt, res.statusCode);
+            if (bloqueio) return reject(new BloqueioTJROError(bloqueio));
             if (res.statusCode !== 200) {
               return reject(new Error(`HTTP ${res.statusCode} em ${path}: ${txt.slice(0, 200)}`));
             }
@@ -174,12 +305,19 @@ class TJRONavigator {
           });
         },
       );
-      req.on('timeout', () => req.destroy(new Error(`Timeout em ${path}`)));
+      req.on('timeout', () => {
+        // Marcado para que `_post` o reconheça e repita — é o único erro repetível
+        // deste Navigator. A mensagem crua fica para o caso de alguém chamar
+        // `_postUmaVez` direto; quem passa por `_post` recebe "TJRO fora do ar".
+        const e = new Error(`Timeout em ${path}`);
+        e.timeoutDeRede = true;
+        req.destroy(e);
+      });
       req.on('error', (e) => {
         if (TJRONavigator._erroDeBloqueio(e)) {
           return reject(
             new BloqueioTJROError(
-              `O WAF do TJRO respondeu com HTTP malformado (${e.code || e.cause?.code}) — é o rate limit por IP ` +
+              `O WAF do TJRO respondeu com HTTP malformado (${e.code || e.cause?.code}) — é o bloqueio por IP ` +
                 'se disfarçando de erro de rede. Dura dezenas de minutos; não adianta retentar em loop.',
             ),
           );
@@ -280,6 +418,6 @@ class TJRONavigator {
 }
 
 module.exports = {
-  TJRONavigator, BloqueioTJROError, TIPOS, TOTAL_BASE,
-  TURMAS_RECURSAIS, OFFSET_MAX, SIZE_MAX, HOST, ORIGIN, THROTTLE_MS,
+  TJRONavigator, BloqueioTJROError, TIPOS, TOTAL_BASE, CABECALHOS_SPA,
+  TURMAS_RECURSAIS, OFFSET_MAX, SIZE_MAX, HOST, ORIGIN, THROTTLE_MS, FORA_DO_AR,
 };

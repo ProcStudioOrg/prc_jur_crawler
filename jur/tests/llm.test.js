@@ -139,15 +139,23 @@ describe('llm', () => {
 
   it('roda tools do mesmo turno em paralelo, preservando a ordem dos tool_result', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jur-llm-par-'));
+    // 🔴 O que prova paralelismo é a SOBREPOSIÇÃO das duas execuções, não o relógio de
+    // parede. A medição anterior era `duracao < 180` (paralelo ~150 ms, serial ~210 ms),
+    // e os 30 ms de folga não cobrem o jitter de agendamento quando `node --test` roda os
+    // 75 arquivos em paralelo: em 10/12/2026 o caso deu 182 ms e 183 ms — correto, e
+    // vermelho — enquanto passava sozinho. Guardar a janela de cada execução é critério
+    // MAIS forte, não mais frouxo: em série a segunda só começa depois de a primeira
+    // terminar, e aí não há sobreposição nenhuma, por lenta que a máquina esteja.
+    const janelas = [];
     const filaParalela = jobs.criarFila({
       con: db.abrir(path.join(dir, 'jur.db')),
       dirResultados: dir,
       executarFn: async (comando) => {
-        // stf demora bem mais que trf2 — se as tools rodassem em serie, o tempo total
-        // seria perto da SOMA (210ms); em paralelo, perto do MAIOR (150ms). A folga de
-        // 60ms entre os dois absorve jitter de agendamento do event loop sem ficar lento.
+        // stf demora bem mais que trf2: em série, trf2 começaria depois de stf acabar.
         const atraso = comando === 'stf' ? 150 : 60;
+        const comecou = Date.now();
         await new Promise((resolve) => { setTimeout(resolve, atraso); });
+        janelas.push({ comando, comecou, terminou: Date.now() });
         return { ok: true, total: 1, resultados: [{ tribunal: comando }], arquivo: null, erro: null };
       },
     });
@@ -162,11 +170,14 @@ describe('llm', () => {
       { stop_reason: 'end_turn', content: [{ type: 'text', text: 'pronto' }] },
     ]);
 
-    const inicio = Date.now();
     const r = await llm.conversar({ mensagens: [{ role: 'user', content: 'x' }], cliente, deps: { fila: filaParalela } });
-    const duracao = Date.now() - inicio;
 
-    assert.ok(duracao < 180, `esperava rodar em paralelo (~150ms), levou ${duracao}ms — parece serial (~210ms)`);
+    assert.equal(janelas.length, 2, 'as duas tools do turno precisam ter rodado');
+    const [a, b] = janelas;
+    const sobreposicao = Math.min(a.terminou, b.terminou) - Math.max(a.comecou, b.comecou);
+    assert.ok(sobreposicao > 0,
+      `esperava as duas tools rodando ao mesmo tempo; as janelas nao se sobrepoem `
+      + `(${a.comando}: ${a.comecou}-${a.terminou}, ${b.comando}: ${b.comecou}-${b.terminou}) — parece serial`);
 
     const turnoDeResultados = r.mensagens.find((m) => Array.isArray(m.content) && m.content[0] && m.content[0].type === 'tool_result');
     assert.deepStrictEqual(turnoDeResultados.content.map((c) => c.tool_use_id), ['a-stf', 'b-trf2'],

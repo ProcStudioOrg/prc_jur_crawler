@@ -68,7 +68,7 @@ describe('ferramentas', () => {
   });
 
   it('buscar_jurisprudencia explica o motivo quando o tribunal esta bloqueado', async () => {
-    const texto = await ferramentas.executar('buscar_jurisprudencia', { tribunal: 'stj', query: 'x' }, { fila });
+    const texto = await ferramentas.executar('buscar_jurisprudencia', { tribunal: 'tjrn', query: 'x' }, { fila });
     assert.match(texto, /indispon/i);
     assert.ok(texto.length > 60, 'precisa carregar a nota, nao so o rotulo');
   });
@@ -213,7 +213,7 @@ describe('ferramentas', () => {
     });
 
     it('tribunal indisponivel e resultado legitimo da ferramenta, nao falha de execucao', async () => {
-      const { texto, ok } = await ferramentas.executarDetalhado('buscar_jurisprudencia', { tribunal: 'stj', query: 'x' }, { fila });
+      const { texto, ok } = await ferramentas.executarDetalhado('buscar_jurisprudencia', { tribunal: 'tjrn', query: 'x' }, { fila });
       assert.strictEqual(ok, true);
       assert.match(texto, /indispon/i);
     });

@@ -47,6 +47,7 @@ function iniciar() {
     avisarDeploy({ url: process.env.USAGE_WEBHOOK_URL, dir, versao, revisao })
       .then((r) => { if (r !== 'desligado') console.log(`aviso de deploy: ${r}`); });
     if (require('./kaizen/sentinela').ligarSentinela({ app, dir, versao, revisao })) console.log('sentinela: agendada às 04:00');
+    if (require('./stj-sync').ligarSincronizacaoStj()) console.log('stj-sync: índice do STJ (dados abertos) agendado às 06:00');
   });
   return servidor;
 }

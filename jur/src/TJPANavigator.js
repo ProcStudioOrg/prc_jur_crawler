@@ -36,20 +36,60 @@ const TIPOS = {
   monocratica: 'Decisão Monocrática',
 };
 
+/**
+ * 🔴 Prefixo que o Kaizen (`servidor/kaizen/classificar.js`) lê como `portal_fora`:
+ * "não é o crawler, é o servidor do tribunal". Mesmo tratamento de CARF e TCE-BA na
+ * 1.5.1, TCE-PR e TJDFT na 1.5.3, TJRO na 1.5.4 e TJAL na 1.5.5.
+ */
+const FORA_DO_AR = 'TJPA fora do ar';
+
+/**
+ * 🔴 Falha INTERNA do backend do TJPA, reconhecida pelo que só o servidor dele pode
+ * dizer — nunca por um filtro nosso.
+ *
+ * Medido em 03/12/2026 (falha 260 do FFD): `POST /bff/api/decisoes/buscar` e
+ * `POST /bff/api/decisoes/buscar-por-numero-processo` respondem **HTTP 400** com
+ *
+ *     {"message":"Falha ao buscar decisões. Erro: Falha ao buscar decisões:
+ *       Index ${elasticsearch.index.jurisprudencia:jurisprudencia-atual} not found.",
+ *      "data":null}
+ *
+ * — o nome do índice do Elasticsearch ficou com o **placeholder do Spring sem
+ * resolver** no deploy deles, então nenhuma busca existe hoje, com qualquer filtro.
+ * Provado fora do crawler, no mesmo dia:
+ *   - `curl` com o payload mínimo (`{"pesquisaLivre":"dano moral"}`) e com os headers
+ *     da própria tela (Origin/Referer/UA do Chrome): o mesmo HTTP 400;
+ *   - a PRÓPRIA tela do portal, em Chromium, digitando "dano moral" e clicando em
+ *     Pesquisar: o navegador dela recebe o mesmo HTTP 400 e a página fica vazia,
+ *     sem nem mostrar erro ao usuário;
+ *   - `GET /bff/api/decisoes/filtros` responde 200 com 97 kB na mesma hora, e o
+ *     layout está idêntico aos prints de `human-codegen/TJPA/`.
+ *
+ * ⚠️ Por que o 400 não basta sozinho: 4xx costuma ser contrato — pedido NOSSO errado,
+ * que tem de aparecer como bug nosso. Só vira "fora do ar" com a evidência de
+ * infraestrutura na mensagem (índice ausente, placeholder não resolvido, nó do
+ * Elasticsearch fora), que nenhum valor de filtro consegue provocar. Um 400 por
+ * relator ou data inválida continua subindo cru, como `desconhecido`.
+ */
+const FALHA_INTERNA = /Index \S+ not found|index_not_found_exception|no such index|\$\{[^}]*\}|NoNodeAvailable|ElasticsearchStatusException/i;
+
 class TJPANavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 60000;
     this.retries = options.retries ?? 2;
+    this.retryDelayMs = options.retryDelayMs ?? 3000;
     this.userAgent = options.userAgent ??
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
     this.log = options.log ?? (() => {});
   }
 
   /**
-   * Low-level JSON request with retries.
+   * Uma requisição JSON, sem retentativa e sem juízo: devolve `{status, text, json}`
+   * de QUALQUER resposta HTTP. Só prazo e rede rejeitam — aí não houve resposta.
+   * Quem decide o que a resposta significa é `_falhaDaResposta`.
    * @private
    */
-  _request(method, url, body = null, attempt = 0) {
+  _requestUmaVez(method, url, body = null) {
     return new Promise((resolve, reject) => {
       const payload = body ? JSON.stringify(body) : null;
       const req = https.request(url, {
@@ -69,19 +109,9 @@ class TJPANavigator {
         res.on('data', c => chunks.push(c));
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf-8');
-          if (res.statusCode !== 200) {
-            return reject(new Error(`HTTP ${res.statusCode} for ${url}: ${text.slice(0, 200)}`));
-          }
-          try {
-            const json = JSON.parse(text);
-            // API envelope: {message, data}; data === null signals a server-side failure
-            if (json && Object.prototype.hasOwnProperty.call(json, 'data') && json.data === null) {
-              return reject(new Error(`API error: ${json.message || 'data null'}`));
-            }
-            resolve(json);
-          } catch (e) {
-            reject(new Error(`Invalid JSON from ${url}: ${e.message}`));
-          }
+          let json = null;
+          try { json = JSON.parse(text); } catch { /* corpo não-JSON: quem lê decide */ }
+          resolve({ status: res.statusCode, text, json });
         });
         res.on('error', reject);
       });
@@ -89,17 +119,89 @@ class TJPANavigator {
       req.on('error', reject);
       if (payload) req.write(payload);
       req.end();
-    }).catch(err => {
-      if (attempt < this.retries) {
-        // backoff paciente: a API do TJPA passa por janelas de instabilidade
-        // (504/lentidão) de vários segundos — retry imediato cai na mesma janela
-        const delay = 3000 * (attempt + 1);
-        this.log(`Retry ${attempt + 1}/${this.retries} after ${delay}ms: ${err.message}`);
-        return new Promise(r => setTimeout(r, delay))
-          .then(() => this._request(method, url, body, attempt + 1));
-      }
-      throw err;
     });
+  }
+
+  /**
+   * O que a resposta significa: `null` quando está boa, senão o erro já marcado com
+   * `servidorDoTribunal` (falha do lado deles — repetir pode adiantar) e `status`
+   * (houve resposta HTTP, logo não foi prazo nem rede).
+   * @private
+   */
+  _falhaDaResposta(url, { status, text, json }) {
+    const mensagem = json && typeof json.message === 'string' ? json.message : '';
+    const marcar = (err, corpo) => {
+      err.status = status;
+      err.servidorDoTribunal = true;
+      err.mensagemDoPortal = String(corpo).slice(0, 200);
+      return err;
+    };
+
+    if (status !== 200) {
+      const err = new Error(`HTTP ${status} for ${url}: ${String(text).slice(0, 200)}`);
+      err.status = status;
+      // 5xx é sempre do lado deles; 4xx só quando a mensagem prova infraestrutura.
+      if (status >= 500 || FALHA_INTERNA.test(mensagem)) return marcar(err, mensagem || text);
+      return err;
+    }
+    if (json === null) {
+      return new Error(`Invalid JSON from ${url}: corpo não é JSON (${String(text).slice(0, 80)})`);
+    }
+    // API envelope: {message, data}; data === null signals a server-side failure
+    if (Object.prototype.hasOwnProperty.call(json, 'data') && json.data === null) {
+      const err = new Error(`API error: ${mensagem || 'data null'}`);
+      if (FALHA_INTERNA.test(mensagem)) return marcar(err, mensagem);
+      return err;
+    }
+    return null;
+  }
+
+  /**
+   * Envelope de retentativa do `_requestUmaVez`.
+   *
+   * Repete prazo, rede e falha do SERVIDOR do TJPA — a API passa por janelas de
+   * instabilidade (504/lentidão) de vários segundos, e retry imediato cai na mesma
+   * janela, daí o backoff paciente. 🔴 HTTP de erro que **não** é do lado deles sobe
+   * na primeira vez: status é contrato, e repetir não muda a resposta.
+   *
+   * Esgotadas as tentativas numa falha do servidor deles, a mensagem chama a coisa
+   * pelo nome — `TJPA fora do ar: …` → `portal_fora` —, em vez do `HTTP 400 for …`
+   * cru, que o classificador jogava em `desconhecido`, a ÚNICA classe que a
+   * sentinela não retenta (falha 260 do FFD, 03/12/2026).
+   * @private
+   */
+  async _request(method, url, body = null) {
+    const rota = String(url).replace(BASE_URL, '') || '/';
+    const tentativas = this.retries + 1;
+    let ultimo = null;
+    for (let attempt = 0; attempt < tentativas; attempt++) {
+      let falha = null;
+      try {
+        const resposta = await this._requestUmaVez(method, url, body);
+        falha = this._falhaDaResposta(url, resposta);
+        if (!falha) return resposta.json;
+      } catch (err) {
+        falha = err; // prazo ou rede: não houve resposta nenhuma
+      }
+      // Contrato (4xx que não é do lado deles) sobe na primeira vez: repetir o mesmo
+      // pedido não muda a resposta. Prazo, rede e falha do servidor deles repetem.
+      if (Number.isInteger(falha.status) && !falha.servidorDoTribunal) throw falha;
+      ultimo = falha;
+      if (attempt < tentativas - 1) {
+        const delay = this.retryDelayMs * (attempt + 1);
+        this.log(`Retry ${attempt + 1}/${this.retries} after ${delay}ms: ${falha.message}`);
+        await new Promise(r => setTimeout(r, delay));
+      }
+    }
+    if (ultimo?.servidorDoTribunal) {
+      const erro = new Error(
+        `${FORA_DO_AR}: ${rota} respondeu HTTP ${ultimo.status} em ${tentativas} tentativas ` +
+        `(erro do servidor do tribunal; a tela do portal falha igual): ${ultimo.mensagemDoPortal}`
+      );
+      erro.portalFora = true;
+      throw erro;
+    }
+    throw ultimo;
   }
 
   /**
@@ -139,6 +241,11 @@ class TJPANavigator {
   /**
    * Direct lookup by document (acórdão/decisão) number.
    * The internal id is "9999" + document number, so both are tried.
+   *
+   * 🔴 Só a recusa de UMA das formas do id é engolida — é para isso que o laço
+   * existe. Portal fora do ar sobe: dizer "não encontrado" porque a base não
+   * respondeu é inventar ausência de julgado, exatamente o que a `jur-verificador`
+   * existe para impedir.
    * @returns {Array} decisions found
    */
   async buscarPorDocumento(numeroDocumento) {
@@ -149,7 +256,10 @@ class TJPANavigator {
         const res = await this._request('POST', `${API_URL}/buscar-por-numero-documento`, { id });
         const content = (res.data && res.data.content) || [];
         if (content.length) return content;
-      } catch { /* try next id form */ }
+      } catch (err) {
+        if (err?.portalFora) throw err;
+        /* try next id form */
+      }
     }
     return [];
   }

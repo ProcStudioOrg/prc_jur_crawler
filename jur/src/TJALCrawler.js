@@ -71,12 +71,47 @@ class TJALCrawler {
       ordem,
       processo: filters.processo || '',
       relator: filters.relator || '',
+      agentes: [], // resolvido em search(): o cjsg só filtra por entidade (ver Navigator.corpo)
       sinonimos: filters.sinonimos !== false,
       dataJulgamentoInicio: filters.dataJulgamentoInicio || '',
       dataJulgamentoFim: filters.dataJulgamentoFim || '',
       dataPublicacaoInicio: filters.dataPublicacaoInicio || '',
       dataPublicacaoFim: filters.dataPublicacaoFim || '',
     };
+  }
+
+  /**
+   * `-r` → entidades da grid "Relatores". Vários nomes separados por vírgula;
+   * cada um casa por TRECHO e todas as entidades que casam entram (o cjsg une a
+   * seleção múltipla, e um mesmo magistrado tem mais de uma entidade).
+   *
+   * 🔴 Trecho que não casa com nenhuma entidade é **ERRO, não busca sem
+   * filtro**: o cjsg ignora texto livre em `nmAgente` e devolveria o acervo
+   * inteiro como se estivesse filtrado — foi exatamente assim que `-r` do TJAL
+   * mentiu até a 1.5.4. ✅ Acento não conta na grid (ao contrário do TJMS).
+   */
+  async resolverRelatores(relator) {
+    const trechos = String(relator).split(',').map((t) => t.trim()).filter(Boolean);
+    const vistos = new Set();
+    const agentes = [];
+    for (const trecho of trechos) {
+      const achados = await this.navigator.resolverRelatores(trecho);
+      if (!achados.length) {
+        throw new Error(`relator "${trecho}" não consta do cadastro de relatores do cjsg do TJAL. ` +
+          'O filtro casa por trecho do nome cadastrado (acento NÃO conta aqui) e o portal ignora ' +
+          'texto livre em nmAgente; confira a grafia como aparece em "Relator(a):" nos resultados. ' +
+          'Nos Colégios Recursais o cadastro é genérico ("Juiz 1 Turma Recursal Unificada"), ' +
+          'não nome de pessoa.');
+      }
+      for (const a of achados) {
+        if (vistos.has(a.codigoCr)) continue;
+        vistos.add(a.codigoCr);
+        agentes.push(a);
+      }
+    }
+    this.log(`Relator "${relator}" → ${agentes.length} entidade(s) do cadastro: ` +
+      agentes.map((a) => `${a.nome} [${a.codigoCr}]`).join('; '));
+    return agentes;
   }
 
   /**
@@ -162,6 +197,8 @@ class TJALCrawler {
 
     const avisosOperador = TJALCrawler.avisarOperadores(base.query);
     for (const a of avisosOperador) this.log(`⚠️  ${a}`);
+
+    if (base.relator) base.agentes = await this.resolverRelatores(base.relator);
 
     // intervalo acima de 1 ano de calendário devolve 0 e a tela de consulta de
     // volta — fatiamos em janelas em vez de repassar um zero que não é zero

@@ -135,3 +135,63 @@ Duas decisões deliberadas, que **não devem ser revertidas sem pensar**:
 O orçamento de tempo do retry é apertado de propósito (~58s + 20s do seletor) para caber nos 90s
 do `tests/smoke.js`. Com 5 tentativas de 45s a falha levava ~900s — o que é pior do que falhar,
 porque trava a suíte inteira.
+
+### 🔴 E quando o pool derruba a busca, a falha é `portal_fora` — não card de conserto (04/12/2026)
+
+O defeito acima é **deles** desde 26/07/2026, mas a mensagem de erro não dizia a expressão que
+`servidor/kaizen/classificar.js` procura (`fora do ar`). Resultado: a sentinela de 03/12/2026
+abriu **dois cards de conserto** para o mesmo pool 503 — e minutos depois a mesma busca passava.
+
+| Mensagem do `goto` | Classe ANTES | Classe AGORA |
+|---|---|---|
+| `page.goto: Timeout 18000ms exceeded` | `timeout` | `portal_fora` |
+| `page.goto: net::ERR_TIMED_OUT` | `desconhecido` ⚠️ | `portal_fora` |
+
+A segunda linha era a pior: **`ERR_TIMED_OUT` não contém a palavra "timeout"**, então caía em
+`desconhecido` — a única classe que a sentinela **não retenta** (`RETENTAR`, em
+`servidor/kaizen/sentinela.js`). A falha mais transitória que temos era justamente a que passava
+direto, sem retentativa e sem alimentar o disjuntor. É a mesma armadilha já documentada no
+classificador para o `AbortController` do TJAL.
+
+Agora `gotoComRetry()` escolhe o prefixo por `TRF4Crawler.prefixoIndisponivel()`, e com
+`portal_fora` as três coisas certas acontecem: a sentinela **retenta**, o **disjuntor** evita
+repetir o card em todos os casos do TRF4, e a falha vira **`anotar`** em vez de `consertar`.
+
+⚠️ **Não é um catch-all** — e o que ficou de fora ficou de propósito:
+
+| Mensagem | Classe | Por quê |
+|---|---|---|
+| HTTP 5xx, `Timeout …ms exceeded`, `ERR_TIMED_OUT`, `ERR_CERT_DATE_INVALID` | `portal_fora` | 5xx e não-resposta medidos: o TRF4 são responde em 0,4s, logo três estouros seguidos são não-resposta dele |
+| `ERR_CONNECTION_*`, HTTP 403 | `bloqueio_ip` | é a assinatura de IP bloqueado, e `classificar` checa `bloqueio_ip` **antes** de `portal_fora`; chamar de "fora do ar" esconderia bloqueio |
+| `ERR_NAME_NOT_RESOLVED`, modo novo | `desconhecido` | DNS que sai do ar pode ser **host aposentado** — "o site mudou", não "o site caiu". Foi assim que se descobriu a migração do TRF2 |
+
+Travado sem rede em `tests/trf4-portal-fora.test.js`, com as mensagens reais das ocorrências.
+
+### Reserva pela Steel quando o acesso direto não carrega (05/12/2026)
+
+O TRF4 **continua operacional** no catálogo. Quando a primeira request (o `goto` do portal,
+pelo IP do servidor) falha, a busca **troca o Chromium local por uma sessão Steel** e segue
+por ela até o fim (`irPelaReserva()` em `src/TRF4Crawler.js`).
+
+- **Quando entra:** só falha do `goto` (`gotoComRetry`). Seletor sumido, filtro ou zero
+  resultados **não** trocam de rota — isso é página mudada, não acesso.
+- **Quando existe:** `STEEL_API_KEY` presente e a execução ainda não está num navegador
+  remoto (`JUR_BROWSER_CDP` vazio). Sem chave, tudo como antes: 3 tentativas diretas.
+  Com reserva: 2 diretas (≈38s) + 2 pela Steel (≈40s com a abertura), para caber nos 90s
+  do smoke.
+- **Sessão:** aberta pelo helper do servidor (`servidor/navegadores/remotos.js`,
+  `comNavegadorRemoto`, ordem fixa `steel`), **sem proxy** (o egresso da Steel abre o portal
+  sem ele, e proxy é cobrado por tráfego) e com o resolvedor de captcha ligado. Liberada
+  sempre no `close()` do crawler. A Kernel não entra na reserva e segue intocada no helper.
+- **Classe da falha:** se a reserva também falhar, o erro lançado é o da rota **direta** com
+  uma frase fixa ("A reserva pela Steel também não carregou o portal."), então a classe do
+  kaizen continua a da seção acima. O texto cru da Steel vai só para o log: poderia trazer
+  "HTTP 403" da API do fornecedor (viraria `bloqueio_ip` do tribunal) ou a URL CDP com a chave.
+- A sessão aberta pelo crawler não passa pela vaga remota do servidor
+  (`JUR_CONCORRENCIA_REMOTA`): ela só existe enquanto o portal estiver falhando direto.
+- Medido em 05/12/2026 (falha direta simulada): portal e busca carregaram pela Steel, 87.826
+  resultados para "dano moral", 52s no total. Pela Steel a página chega mais devagar e o
+  `jQuery.fn.collapse` ainda não existia; a expansão da pesquisa avançada agora confere isso
+  e cai nos fallbacks.
+
+Travado sem rede em `tests/trf4-reserva-steel.test.js`.

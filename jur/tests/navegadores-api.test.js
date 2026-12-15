@@ -5,8 +5,12 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { criarAplicacao } = require('../servidor/aplicacao');
+// Nenhum tribunal usa a intervenção manual desde que o STJ foi para os dados abertos
+// (PRC-1476); o mecanismo segue testado com um tribunal bloqueado registrado só aqui.
+const { ASSISTIDOS } = require('../servidor/navegadores/registro');
+ASSISTIDOS.add('tjma');
 
-test('API protege sessões, preferências, opt-in STJ e fila global entre usuários', async () => {
+test('API protege sessões, preferências, opt-in de captcha e fila global entre usuários', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jur-navegadores-api-'));
   const principals = new Map(); const execucoes = [];
   const procstudio = {
@@ -39,13 +43,13 @@ test('API protege sessões, preferências, opt-in STJ e fila global entre usuár
     const alice = await login('alice'); const bob = await login('bob');
     const initial = await (await call(alice, '/api/v1/navegadores')).json();
     assert.equal(initial.total, 1); assert.equal(initial.preferencias.captcha, false);
-    assert.equal((await call(alice, '/api/v1/buscas', 'POST', { tribunal: 'stj', query: 'teste' })).status, 409);
+    assert.equal((await call(alice, '/api/v1/buscas', 'POST', { tribunal: 'tjma', query: 'teste' })).status, 409);
     assert.equal((await call(alice, '/api/v1/navegadores/preferencias', 'POST', { acompanhar: false, captcha: true })).status, 200);
     const catalogoA = await (await call(alice, '/api/v1/tribunais')).json();
     const catalogoB = await (await call(bob, '/api/v1/tribunais')).json();
-    assert.equal(catalogoA.tribunais.find((t) => t.comando === 'stj').assistido, true);
-    assert.equal(catalogoB.tribunais.find((t) => t.comando === 'stj').disponivel, false);
-    const jobA = await (await call(alice, '/api/v1/buscas', 'POST', { tribunal: 'stj', query: 'privado' })).json();
+    assert.equal(catalogoA.tribunais.find((t) => t.comando === 'tjma').assistido, true);
+    assert.equal(catalogoB.tribunais.find((t) => t.comando === 'tjma').disponivel, false);
+    const jobA = await (await call(alice, '/api/v1/buscas', 'POST', { tribunal: 'tjma', query: 'privado' })).json();
     const jobB = await (await call(bob, '/api/v1/buscas', 'POST', { tribunal: 'tjsp', query: 'segundo' })).json();
     const stateB = await (await call(bob, '/api/v1/navegadores')).json();
     assert.equal(stateB.ocupados, 1); assert.equal(stateB.naFila, 1);

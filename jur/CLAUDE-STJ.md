@@ -1,5 +1,73 @@
 # STJ — Superior Tribunal de Justiça
 
+## 🟢 Padrão desde 07/12/2026: dados abertos (PRC-1476)
+
+`jur stj` **não abre mais o SCON**. Busca num índice local (SQLite FTS5) montado com os
+[dados abertos do STJ](https://dadosabertos.web.stj.jus.br/), sem browser e sem Cloudflare.
+Mapeamento: [`human-codegen/STJ/08-dados-abertos/00-mapeamento.md`](human-codegen/STJ/08-dados-abertos/00-mapeamento.md).
+
+| O que tem | Período |
+|---|---|
+| Íntegras de acórdãos e decisões terminativas do DJe (`integras-de-decisoes-terminativas-e-acordaos-do-diario-da-justica`) | 04/01/2021 em diante (o recorte é decisão do dono do projeto: antes disso não tem uso prático) |
+| Espelhos de acórdãos dos 10 órgãos (ementa oficial, referências legislativas, tese) | 05/2022 até o último mês publicado |
+
+```bash
+./bin/jur stj -q "auxílio-acidente e termo inicial" -m 2 --json      # acórdãos (default)
+./bin/jur stj -q "tráfico privilegiado" --base monocratica -oj T5,T6
+./bin/jur stj --ementa '"redução da capacidade"' -r "kukina" --base todas
+./bin/jur stj -n "AgInt no AREsp 3111835"     # consulta + conferência no arquivo oficial
+./bin/jur stj -q "..." --verificar 5          # confere os 5 primeiros na fonte
+./bin/jur stj --estatisticas                  # período coberto e última sincronização
+./bin/jur stj --sync                          # atualiza o índice (o servidor faz às 06:00)
+```
+
+- **Índice:** `$JUR_STJ_INDICE`, ou `~/.local/share/jur/stj-dados-abertos.sqlite`. No h2 é
+  `/dados/stj/stj-dados-abertos.sqlite`, e o servidor atualiza todo dia às 06:00 (SP),
+  baixando os dias novos e refazendo os últimos 30 (`JUR_STJ_SYNC=1`, `servidor/stj-sync.js`).
+  A carga inicial baixa ~14 GB e leva horas. Sem índice, a CLI pede `jur stj --sync`.
+- **Node ≥ 22.23:** o `node:sqlite` do 22.14 não tem FTS5. A imagem Docker tem.
+- **Operadores:** `e`/`ou`/`não` (ou `AND`/`OR`/`NOT`), `"frase"`, `( )`, prefixo `termo$` ou
+  `termo*`. Espaço é **E**. Acento é indiferente. `adj`/`prox`/`mesmo` do SCON **não existem**.
+- **Verificação (`-n`, `--verificar`):** reabre o JSON oficial do dia em
+  dadosabertos.web.stj.jus.br e confere se o `SeqDocumento` está lá com a mesma classe e número.
+  Documento que veio só do espelho é conferido no arquivo do espelho. **Ausência no índice não
+  prova que o processo não existe** (anterior a 2021, ou não publicado nesses conjuntos).
+  Número CNJ é recusado: os dados abertos não trazem CNJ.
+
+### Ressalvas (repasse ao usuário)
+
+1. 🟡 **Texto complementado em 2026.** Em muitos dias de 2026 o STJ publicou o metadado completo e
+   o zip de textos quase vazio (12/02/2026: 4.960 decisões, **um** texto no zip). O índice completa
+   esses documentos por duas fontes oficiais, e o resultado diz qual em `fonteTexto`:
+   - `julgamento-eletronico`: **acórdão** pelo PDF da íntegra em `processo.stj.jus.br` (ementa,
+     relatório e voto; o mesmo documento). `urlFonte` abre o PDF.
+   - `djen`: **decisão monocrática** pela publicação no DJEN do CNJ (texto inteiro da decisão).
+     O acórdão **não** vem do DJEN: lá sai só o dispositivo, sem ementa.
+   - `dados-abertos`: o texto do zip, como antes.
+   O que ainda não foi complementado aparece como ficha (`temInteiroTeor: false`) e, se for
+   acórdão, pela **ementa do espelho**; a saída avisa em `avisos[]`. A sincronização diária
+   completa os últimos 45 dias (`--complementar-dias`); a recuperação do passado é
+   `jur stj --complementar --complementar-desde AAAA-MM-DD` (precisa de `pdftotext`, que a
+   imagem tem). O STJ limita ~15 pedidos por minuto por IP: a rotina faz um pedido a cada 4,3 s
+   (~20 mil acórdãos por dia), respeita o `Retry-After` do 429 e para se o STJ começar a recusar
+   (403/desafio). Uma rodada por índice (trava `<índice>.complemento.lock`): a sincronização
+   diária pula o complemento enquanto a recuperação roda.
+2. **Órgão deduzido.** Parte dos acórdãos diz só "acordam os Ministros da Turma". O órgão vem
+   do espelho, quando há, ou é deduzido pelo órgão dominante do ministro no ano
+   (`orgaoInferido: true`, com aviso). Confira antes de citar o órgão.
+3. **Data de julgamento.** Decisão monocrática não traz data no texto. `-di/-df` usam a
+   publicação para quem não tem, e a saída avisa quantos. Para um recorte exato use `-dpi/-dpf`.
+4. **Monocrática não tem ementa:** vem `trecho` (início do texto). Baixe o inteiro teor
+   (`--fetch-inteiro-teor`, sem request extra) antes de citar tese.
+5. **Só no SCON:** `--uf`, `--nota`, `--repetitivos`, `--base sumula|informativo|tese`. Dão
+   erro explícito. `--temas`/`--listar-notas` continuam no `processo.stj.jus.br`, fora do Cloudflare.
+6. **Atraso:** ~1 dia útil para a íntegra; o espelho sai por mês.
+
+O SCON continua disponível em `jur stj --scon` (precisa de Steel ou intervenção manual; ver abaixo).
+
+---
+
+
 ## Produção: Steel com resolvedor de captcha (13/10/2026)
 
 Exceção consciente à regra "este repo não automatiza captcha", decidida pelo dono do

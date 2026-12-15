@@ -3,6 +3,7 @@ const https = require('node:https');
 const STJNavigator = require('./STJNavigator');
 const STJCrawler = require('./STJCrawler');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Checker do STJ: confirma que um julgado citado existe de verdade.
@@ -33,7 +34,6 @@ const cnj = require('./cnj');
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_stj/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 /**
  * Siglas de classe recorrentes no STJ. Servem para (a) reconhecer o formato
@@ -51,7 +51,8 @@ class STJChecker {
     this.headless = options.headless ?? false;
     this.timeout = options.timeout ?? 90000;
     this.log = options.log ?? (() => {});
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.navigator = options.navigator ?? null;
     this.ownsNavigator = !options.navigator;
   }
@@ -181,12 +182,12 @@ class STJChecker {
 
   /** POST JSON no DataJud (índice api_publica_stj). @private */
   _post(body, tentativa = 0) {
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const payload = JSON.stringify(body);
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${this.apiKey}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
         },
@@ -195,7 +196,7 @@ class STJChecker {
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf-8');
-          if (res.statusCode !== 200) return reject(new Error(`DataJud HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+          if (res.statusCode !== 200) return reject(datajudKey.erroHttp(res.statusCode, text, 200));
           try { resolve(JSON.parse(text)); } catch (e) { reject(new Error(`DataJud JSON inválido: ${e.message}`)); }
         });
         res.on('error', reject);
@@ -204,8 +205,9 @@ class STJChecker {
       req.on('error', reject);
       req.write(payload);
       req.end();
-    }).catch((err) => {
-      if (tentativa < 2) {
+    }), this.apiKey).catch((err) => {
+      // 401 já teve sua renovação de chave em comChave; repetir não adianta.
+      if (err.statusCode !== 401 && tentativa < 2) {
         return new Promise((r) => setTimeout(r, 3000 * (tentativa + 1))).then(() => this._post(body, tentativa + 1));
       }
       throw err;

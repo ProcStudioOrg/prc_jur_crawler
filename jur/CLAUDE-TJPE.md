@@ -145,6 +145,18 @@ quantos se perderam (`documentosIlegiveis` no resumo). É defeito da base, não 
 busca — mas **repasse o aviso**, porque o documento pulado não aparece no
 resultado.
 
+🔴 **A página INTEIRA ilegível não é isso — é a busca caída.** Registro
+envenenado derruba a página que o contém, não cada documento lido um a um. Se os
+`size` documentos da página falham todos, um por um, o que quebrou é o índice de
+busca, e o crawler diz `TJPE fora do ar: a busca … respondeu HTTP 500 nos N
+documentos da página …` (→ `portal_fora`), em vez de devolver página vazia.
+Medido em **11/12/2026**: `/api/v1/jurisprudencias` respondeu HTTP 500
+`Erro ao processar a consulta.` (`text/plain`, 3/3) para **qualquer** consulta,
+inclusive sem filtro nenhum, enquanto `/api/v1/relatores` e `/api/v1/classes`
+seguiam em 200 com dados — aplicação de pé, índice de busca não. Até a 1.6.1 isso
+saía como `success:true, count:0` com "100 documentos ilegíveis": zero silencioso
+com cara de acervo vazio.
+
 ### 9. ✅ Não há bloqueio nenhum — mas o TLS engana
 
 Sem captcha, sem Cloudflare, sem login, em nenhuma etapa (busca, ementa, inteiro
@@ -168,6 +180,53 @@ sozinho — a ressalva vale se você chamar a API na mão.
 `tipo A` (4.303) + `tipo D` (1.922) = 6.225, contra um total de 6.266. Há 41
 documentos cujo `tipoSentenca` não é nem `A` nem `D`, invisíveis tanto ao portal
 quanto ao crawler. Não foram identificados.
+
+### 12. 🔴 HTTP 503 aqui é o roteador do OpenShift — a aplicação não subiu
+
+Medido em **10/12/2026** (falha 285 do FFD; a sentinela das 04:04 pegou a busca de
+`dano moral`, e às 05:30 −03 continuava igual). **Toda** rota do host responde
+**HTTP 503 com `content-type: text/html`** e a página padrão do roteador OpenShift:
+
+```
+Application is not available
+The application is currently not serving requests at this endpoint.
+It may not have been started or is still starting.
+Possible reasons: the host doesn't exist | the host exists but doesn't have a
+matching path | route and path matches, but all pods are down
+```
+
+Não é só a API: `/api/v1/jurisprudencias`, `/api/v1/relatores` e `/` — a própria SPA —
+devolvem a mesma página. No mesmo minuto, `https://www.tjpe.jus.br/` respondia **HTTP
+200**: o que caiu é o app de jurisprudência, não o tribunal. O TLS passou (o
+intermediário embutido continua válido) e a resposta veio em ~0,4 s — **não é bloqueio,
+não é prazo, não é layout**. Não há URL alternativa a tentar nem seletor a consertar.
+
+Por isso 5xx de **borda** (502/503/504, ou qualquer 5xx cujo corpo seja a página do
+roteador) é repetido 3× com espera crescente e, se persistir, sai como
+
+```
+TJPE fora do ar: /api/v1/jurisprudencias respondeu HTTP 503 em 3 tentativas (erro do
+servidor do tribunal; quem responde é o roteador do portal, não a API): Application is
+not available — The application is currently not serving requests at this endpoint.
+```
+
+que o Kaizen classifica como `portal_fora`. Antes saía como
+`HTTP 503 da API do TJPE (<html>\r\n  <head>…` — 120 caracteres de CSS da página de
+erro — e entrava como `desconhecido`, a única classe que a sentinela **não** retenta.
+
+⚠️ **O HTTP 500 NÃO é renomeado e NÃO é repetido**, de propósito: no TJPE o 500 é a
+aplicação respondendo ao *nosso* pedido (`size=200`, busca textual sem
+`tipoSentenca.in`, e o documento ilegível da ressalva 8), e é o sinal com que o crawler
+bisecta a página e pula só o registro ruim. Chamar isso de "fora do ar" transformaria
+defeito conhecido da base em queda do tribunal e mataria a bissecção. 4xx também sobe
+cru, na primeira tentativa: é contrato.
+
+Quem decide se um 500 é queda é o **Crawler**, depois de bisectar, e por uma única
+evidência: a página inteira ilegível documento por documento (ressalva 8). O Navigator
+continua entregando todo 500 cru, na primeira tentativa — a regra acima não mudou.
+Em **11/12/2026** o 503 deste tópico deu lugar exatamente a esse caso: o roteador voltou,
+a aplicação respondia `/api/v1/relatores` e `/api/v1/classes` em 200, e só a busca saía
+HTTP 500 `Erro ao processar a consulta.` em `text/plain` para qualquer consulta.
 
 ---
 

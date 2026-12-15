@@ -84,10 +84,70 @@ const CAMPOS_FILTRO = [
   'descricaoOrgaoJulgador', 'dataJulgamento', 'dataPublicacao', 'descricaoClasseCnj',
 ];
 
+/**
+ * Prefixo das falhas em que o problema é o servidor do TJDFT, não o nosso pedido.
+ * O classificador do Kaizen lê "fora do ar" como `portal_fora` — a classe que diz
+ * "não há seletor a procurar". Igual a CARF, TCE-BA e TCE-PR.
+ */
+const FORA_DO_AR = 'TJDFT fora do ar';
+
+/**
+ * 🔴 HTTP 503 AQUI É O BALANCEADOR DO TJDFT, E ELE DIZ ISSO EM PORTUGUÊS
+ * (medido em 29/11/2026, quando a sentinela das 04:00 pegou a consulta por número
+ * em 503). A resposta não é JSON: são 15.016 B de HTML do roteador OpenShift, cujo
+ * texto é "Aplicação indisponível / A aplicação está fora do ar ou está iniciando",
+ * com `Aplicação: vsi-ocp4hb1-internet-production-lb` e um código de transação.
+ * O host institucional (www.tjdft.jus.br) continuava em HTTP 200 no mesmo minuto:
+ * o que cai é o JurisDF, não o tribunal.
+ *
+ * 🔴 E A PRÓPRIA PÁGINA DE ERRO DECLARA AS JANELAS DE MANUTENÇÃO:
+ *     "0h de sábado às 22h de domingo" e "0h às 6h dos demais dias da semana".
+ * 29/11/2026 era DOMINGO e a sentinela rodou às 04:05 (-03) — dentro da janela do
+ * fim de semana. ⚠️ A sentinela das 04:00 cai dentro da janela DIÁRIA todos os
+ * dias; é de esperar que o JurisDF apareça fora do ar nesse horário sem que nada
+ * no crawler esteja quebrado.
+ *
+ * Por isso 5xx persistente é renomeado para `TJDFT fora do ar` em vez de sair como
+ * `HTTP 503 no JurisDF: <!DOCTYPE html>`, que entrava no Kaizen como classe
+ * `desconhecido` — a que manda procurar seletor quebrado.
+ */
+const JANELAS_MANUTENCAO = 'manutenção declarada pelo próprio tribunal: 0h de sábado '
+  + 'às 22h de domingo, e 0h às 6h dos demais dias';
+
+/**
+ * Lê a página de erro do balanceador e devolve uma linha legível em vez de HTML.
+ * @private
+ */
+function resumoDaPaginaDeErro(texto) {
+  const t = String(texto ?? '');
+  if (!/<[a-z!]/i.test(t)) return t.slice(0, 180);
+  const limpo = t
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // ⚠️ A página traz, além da mensagem, o texto do botão "Copiar as informações
+  // para atendimento" e o aviso do clipboard. Nada disso diagnostica: casa-se a
+  // frase do título e a explicação técnica, não "tudo até o primeiro ponto".
+  const titulo = /Aplica[çc][ãa]o indispon[íi]vel/i.exec(limpo);
+  const explicacao = /A aplica[çc][ãa]o est[áa] fora do ar[^.]*/i.exec(limpo);
+  const app = /Aplica[çc][ãa]o:\s*([\w.-]+)/i.exec(limpo);
+  const transacao = /Transa[çc][ãa]o:\s*([\w-]+)/i.exec(limpo);
+  const partes = [];
+  if (titulo) partes.push(titulo[0].trim());
+  if (explicacao) partes.push(explicacao[0].trim().toLowerCase());
+  if (app) partes.push(`aplicação ${app[1]}`);
+  if (transacao) partes.push(`transação ${transacao[1]}`);
+  return partes.length ? partes.join(' — ') : limpo.slice(0, 180);
+}
+
 class TJDFTNavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 60000;
     this.retries = options.retries ?? 2;
+    /** espera entre retentativas (cresce com a tentativa); baixe nos testes */
+    this.retryDelayMs = options.retryDelayMs ?? 2000;
     this.userAgent = options.userAgent ??
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
     this.log = options.log ?? (() => {});
@@ -108,50 +168,61 @@ class TJDFTNavigator {
     this._restantes = null;
   }
 
+  /**
+   * POST cru no endpoint oficial. NÃO lança por status: devolve
+   * `{ status, texto }` e deixa a decisão (repetir? nomear queda?) para `_post`,
+   * que é onde ela é testável sem rede. @private
+   */
+  _requisitar(body) {
+    return new Promise((resolve, reject) => {
+      const payload = JSON.stringify(body);
+      const req = https.request(API_URL, {
+        method: 'POST',
+        headers: {
+          'User-Agent': this.userAgent,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          Origin: BASE_URL,
+          Referer: `${BASE_URL}/`,
+          ...(this.cookie ? { Cookie: this.cookie } : {}),
+        },
+      }, (res) => {
+        // guarda o cookie do balanceador na PRIMEIRA resposta e nunca mais troca
+        if (!this.cookie && res.headers['set-cookie']) {
+          this.cookie = res.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
+        }
+        if (res.headers['x-ratelimit-remaining'] !== undefined) {
+          this._restantes = Number(res.headers['x-ratelimit-remaining']);
+          this._resetEm = res.headers['x-ratelimit-reset'];
+        }
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, texto: Buffer.concat(chunks).toString('utf-8') }));
+        res.on('error', reject);
+      });
+      req.setTimeout(this.timeout, () => req.destroy(new Error(`Timeout de ${this.timeout}ms`)));
+      req.on('error', reject);
+      req.write(payload);
+      req.end();
+    });
+  }
+
   /** POST no endpoint oficial, com cookie fixo e respeito ao rate limit. @private */
   async _post(body, attempt = 0) {
     await this._respeitarRateLimit();
     try {
-      return await new Promise((resolve, reject) => {
-        const payload = JSON.stringify(body);
-        const req = https.request(API_URL, {
-          method: 'POST',
-          headers: {
-            'User-Agent': this.userAgent,
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-            Origin: BASE_URL,
-            Referer: `${BASE_URL}/`,
-            ...(this.cookie ? { Cookie: this.cookie } : {}),
-          },
-        }, (res) => {
-          // guarda o cookie do balanceador na PRIMEIRA resposta e nunca mais troca
-          if (!this.cookie && res.headers['set-cookie']) {
-            this.cookie = res.headers['set-cookie'].map((c) => c.split(';')[0]).join('; ');
-          }
-          if (res.headers['x-ratelimit-remaining'] !== undefined) {
-            this._restantes = Number(res.headers['x-ratelimit-remaining']);
-            this._resetEm = res.headers['x-ratelimit-reset'];
-          }
-          const chunks = [];
-          res.on('data', (c) => chunks.push(c));
-          res.on('end', () => {
-            const text = Buffer.concat(chunks).toString('utf-8');
-            if (res.statusCode !== 200) {
-              const err = new Error(`HTTP ${res.statusCode} no JurisDF: ${text.slice(0, 180)}`);
-              err.statusCode = res.statusCode;
-              return reject(err);
-            }
-            try { resolve(JSON.parse(text)); } catch (e) { reject(new Error(`JSON inválido: ${e.message}`)); }
-          });
-          res.on('error', reject);
-        });
-        req.setTimeout(this.timeout, () => req.destroy(new Error(`Timeout de ${this.timeout}ms`)));
-        req.on('error', reject);
-        req.write(payload);
-        req.end();
-      });
+      const { status, texto } = await this._requisitar(body);
+      if (status !== 200) {
+        // 5xx não vira mensagem com HTML dentro: ver o bloco FORA_DO_AR acima.
+        const err = status >= 500
+          ? new Error(`HTTP ${status} no JurisDF: ${resumoDaPaginaDeErro(texto)}`)
+          : new Error(`HTTP ${status} no JurisDF: ${texto.slice(0, 180)}`);
+        err.statusCode = status;
+        err.corpo = texto;
+        throw err;
+      }
+      try { return JSON.parse(texto); } catch (e) { throw new Error(`JSON inválido: ${e.message}`); }
     } catch (err) {
       // 429 é bloqueio temporário: vale esperar o reset e repetir
       if (err.statusCode === 429 && attempt < this.retries) {
@@ -164,10 +235,21 @@ class TJDFTNavigator {
       // 400 é payload errado nosso; repetir dá o mesmo erro
       if (err.statusCode >= 400 && err.statusCode < 500) throw err;
       if (attempt < this.retries) {
-        const espera = 2000 * (attempt + 1);
+        const espera = this.retryDelayMs * (attempt + 1);
         this.log(`Retry ${attempt + 1}/${this.retries} em ${espera}ms: ${err.message}`);
         await new Promise((r) => setTimeout(r, espera));
         return this._post(body, attempt + 1);
+      }
+      // 5xx que não passa em nenhuma tentativa é queda do servidor do tribunal, e
+      // precisa DIZER isso: ver o bloco FORA_DO_AR acima.
+      if (err.statusCode >= 500) {
+        const fora = new Error(
+          `${FORA_DO_AR}: o JurisDF respondeu HTTP ${err.statusCode} em `
+          + `${this.retries + 1} tentativas — ${resumoDaPaginaDeErro(err.corpo)}. `
+          + `Pode ser a ${JANELAS_MANUTENCAO}.`,
+        );
+        fora.statusCode = err.statusCode;
+        throw fora;
       }
       throw err;
     }
@@ -328,5 +410,8 @@ TJDFTNavigator.BASES = BASES;
 TJDFTNavigator.CAMPOS_FILTRO = CAMPOS_FILTRO;
 TJDFTNavigator.SEM_DATA_JULGAMENTO = SEM_DATA_JULGAMENTO;
 TJDFTNavigator.TAMANHO_MAX = TAMANHO_MAX;
+TJDFTNavigator.FORA_DO_AR = FORA_DO_AR;
+TJDFTNavigator.JANELAS_MANUTENCAO = JANELAS_MANUTENCAO;
+TJDFTNavigator.resumoDaPaginaDeErro = resumoDaPaginaDeErro;
 
 module.exports = TJDFTNavigator;

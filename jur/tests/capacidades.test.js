@@ -33,9 +33,9 @@ describe('capacidades por tribunal', () => {
   });
 
   it('tribunal indisponivel: tudo que existe vira nao-funciona', () => {
-    const stj = capacidades.obter('stj').funcionalidades;
-    assert.strictEqual(stj.termo.estado, 'nao-funciona');
-    assert.strictEqual(stj.juizados.estado, 'nao-existe');
+    const tjrn = capacidades.obter('tjrn').funcionalidades;
+    assert.strictEqual(tjrn.termo.estado, 'nao-funciona');
+    assert.strictEqual(tjrn.juizados.estado, 'nao-existe');
   });
 
   it('tribunal instavel: busca por termo vira ressalva', () => {
@@ -79,7 +79,8 @@ describe('capacidades por tribunal', () => {
       .filter((t) => t.estado !== 'ok')
       .filter((t) => !capacidades.curado(t.comando) || !capacidades.curado(t.comando).resumo);
     assert.deepStrictEqual(semResumo.map((t) => t.comando), []);
-    assert.match(capacidades.obter('stj').resumo, /Cloudflare/);
+    assert.match(capacidades.obter('tjma').resumo, /captcha/);
+    assert.match(capacidades.obter('stj').resumo, /dados abertos/);
   });
 
   it('o resumo nunca menciona a CLI', () => {
@@ -102,8 +103,8 @@ describe('capacidades por tribunal', () => {
   });
 
   it('disponivel pode ser sobreposto (tentativa assistida)', () => {
-    const stj = capacidades.obter('stj', { disponivel: true }).funcionalidades;
-    assert.strictEqual(stj.termo.estado, 'funciona');
+    const tjma = capacidades.obter('tjma', { disponivel: true }).funcionalidades;
+    assert.strictEqual(tjma.termo.estado, 'funciona');
   });
 
   it('recusar explica ausencia e falha, e devolve null quando pode rodar', () => {
@@ -117,8 +118,8 @@ describe('capacidades por tribunal', () => {
   // Sem o override, o STJ assistido (captcha resolvido pelo usuario) passava pela
   // checagem de disponibilidade e era barrado logo depois por "nao esta funcionando".
   it('recusar respeita o override de disponibilidade da tentativa assistida', () => {
-    assert.match(capacidades.recusar('stj', 'periodoPublicacao', 'STJ'), /NAO FOI FEITA/);
-    assert.strictEqual(capacidades.recusar('stj', 'periodoPublicacao', 'STJ', { disponivel: true }), null);
+    assert.match(capacidades.recusar('tjma', 'periodoPublicacao', 'TJMA'), /NAO FOI FEITA/);
+    assert.strictEqual(capacidades.recusar('tjma', 'periodoPublicacao', 'TJMA', { disponivel: true }), null);
   });
 
   // TRF1/TRF3/TRF5: o -n da CLI e so um filtro DENTRO de uma busca por termo (-q

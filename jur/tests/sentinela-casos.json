@@ -67,7 +67,8 @@
     },
     "tceba": {
       "periodoJulgamento": "resultado real sem dataJulgamento legivel",
-      "periodoPublicacao": "resultado real sem dataPublicacao legivel"
+      "periodoPublicacao": "resultado real sem dataPublicacao legivel",
+      "numero": "busca fora do ar do lado do tribunal desde 27/11/2026; catalogo instavel (agente-fixer 05/12). obterDecisoes responde HTTP 500 AmbienteException em TODA rota, inclusive a consulta por numero: medido em 05/12/2026 so numeroProtocolo=000405+anoProtocolo=2025 da 500 em 5,8 s, enquanto pedido sem filtro e recusado em 0,5 s com NegocioException (servidor no ar, execucao da busca quebrada). Caso original: numero TCE/001614/2019, espera encontrado. Volta quando obterDecisoes responder. ATENCAO: tribunal instavel sai do smoke padrao TAMBEM (tests/smoke.js filtra status ok antes do alvo nomeado), logo quem reprova e `node tests/smoke.js --todos tceba`, que espera falha e onde o SUCESSO e o sinal de que voltou"
     },
     "tcece": {
       "periodoJulgamento": "sem busca real registrada",
@@ -162,7 +163,6 @@
     {"tribunal":"tjto","capacidade":"periodoJulgamento","params":{"query":"dano moral","dataInicio":"30/08/2025","dataFim":"30/08/2026","maxPaginas":1},"espera":{"minimo":1}},
     {"tribunal":"trt9","capacidade":"periodoJulgamento","params":{"query":"dano moral","dataInicio":"01/10/2025","dataFim":"31/10/2025","maxPaginas":1},"espera":{"minimo":1}},
     {"tribunal":"trt9","capacidade":"numero","params":{"numero":"0000860-84.2024.5.09.0195"},"espera":{"encontrado":true}},
-    {"tribunal":"tceba","capacidade":"numero","params":{"numero":"TCE/001614/2019"},"espera":{"encontrado":true}},
     {"tribunal":"tcees","capacidade":"periodoJulgamento","params":{"query":"dano moral","dataInicio":"01/05/2026","dataFim":"31/05/2026","maxPaginas":1},"espera":{"minimo":1}},
     {"tribunal":"tcees","capacidade":"numero","params":{"numero":"05661/2024"},"espera":{"encontrado":true}},
     {"tribunal":"tcemg","capacidade":"periodoJulgamento","params":{"query":"licitação","dataInicio":"01/09/2025","dataFim":"30/09/2025","maxPaginas":1},"espera":{"minimo":1}},

@@ -7,7 +7,7 @@
 
 | # | Seção | Descrição | Prints |
 |---|---|---|---|
-| 01 | Formulario busca | [`01-formulario-busca.txt`](01-cjsg/01-formulario-busca.txt) | [`01.01-tela-inicial.png`](01-cjsg/01.01-tela-inicial.png)<br>[`01.02-formulario-preenchido.png`](01-cjsg/01.02-formulario-preenchido.png) |
+| 01 | Formulario busca | [`01-formulario-busca.txt`](01-cjsg/01-formulario-busca.txt) | [`01.01-tela-inicial.png`](01-cjsg/01.01-tela-inicial.png)<br>[`01.02-formulario-preenchido.png`](01-cjsg/01.02-formulario-preenchido.png)<br>[`01.03-relator-popup-entidades.png`](01-cjsg/01.03-relator-popup-entidades.png)<br>[`01.04-form-relator-selecionado.png`](01-cjsg/01.04-form-relator-selecionado.png) |
 | 07 | Origem | [`07-origem.txt`](01-cjsg/07-origem.txt) | [`07.01-checkbox-origem.png`](01-cjsg/07.01-checkbox-origem.png) |
 | 08 | Tipo publicacao | [`08-tipo-publicacao.txt`](01-cjsg/08-tipo-publicacao.txt) | [`08.01-checkbox-tipo-publicacao.png`](01-cjsg/08.01-checkbox-tipo-publicacao.png) |
 | 10 | Resultados | [`10-resultados.txt`](01-cjsg/10-resultados.txt) | [`10.01-resultados-topo.png`](01-cjsg/10.01-resultados-topo.png)<br>[`10.02-resultados-rodape.png`](01-cjsg/10.02-resultados-rodape.png)<br>[`10.03-resultados-full.png`](01-cjsg/10.03-resultados-full.png) |

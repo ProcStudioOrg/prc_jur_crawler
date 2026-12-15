@@ -1,0 +1,132 @@
+# CARF — Pesquisa de Acórdãos (VER) — a API nova, que substituiu o Solr
+
+Remapeado em 28/11/2026 (skill jur-fixer), do h2 — a 443 deste host recusa a conexão
+da debian2 e responde normalmente do h2. Prints: `03.01-tela-inicial.png`,
+`03.02-resultados.png`, `03.03-resultados-pagina.png` (página inteira),
+`03.04-filtros-aplicados.png` (seção CSRF + período de sessão). HTML da tela de
+resultados: `03-pagina-resultados.html`.
+
+## Identificação
+
+```
+Tribunal:               CARF — Conselho Administrativo de Recursos Fiscais (Ministério da Fazenda)
+Estado(s):              — (federal; contencioso administrativo tributário, 2ª instância do PAF)
+Módulo:                 "Pesquisa de Acórdãos do CARF" (VER) — SPA próprio + camada-API JSON
+Link principal:         https://acordaos.economia.gov.br/
+Sistema judicial:       Próprio (o Solr continua atrás, mas não é mais exposto)
+Abrangência da base:    588.726 docs em 28/11/2026 — acórdãos e resoluções do CARF e dos
+                        antigos Conselhos de Contribuintes (1º/2º/3º CC) + CSRF; sessões
+                        de ~1993 a 29/10/2026. Base VIVA. Instância única.
+Data do mapeamento:     28/11/2026 (substitui o mapeamento de 27/07/2026, seções 01 e 02)
+```
+
+## O QUE MUDOU EM RELAÇÃO ÀS SEÇÕES 01 E 02 (Solr, 27/07/2026)
+
+As seções `01-busca-e-filtros.txt` e `02-resultados.txt` descrevem a UI Velocity do
+Solr público. **Esse caminho morreu**: medido em 28/11/2026, do h2,
+
+```
+GET /solr/acordaos2/browse?q=*:*&wt=json   → HTTP 404
+GET /solr/acordaos2/select?q=*:*&wt=json   → HTTP 404
+GET /solr/admin/cores?wt=json              → HTTP 404
+GET /                                      → HTTP 200, SPA novo "Pesquisa de Acórdãos do CARF"
+```
+
+Elas ficam no repositório como **registro do que havia antes** (é o que permite ver o
+que mudou); o que vale hoje é esta seção 03.
+
+## A camada-API (é a porta oficial)
+
+O próprio `js/api.js` do site diz, em comentário: *"Cliente da camada-API. O navegador
+só fala com /api/*; nunca com o Solr."* Sem auth, sem cookie, sem captcha.
+
+```
+GET  /api/capacidades     limites + catálogo de campos (o que é filtro, facet, ordenável)
+POST /api/busca           a busca
+POST /api/sugestoes       {campo, termo} → autocomplete dos campos com autocomplete:true
+POST /api/exportar        CSV/JSON até 100.000 linhas (não usado pelo crawler)
+GET  /documentos/<arquivo_pdf>   PDF original (permalink público)
+```
+
+### Corpo da busca (o mesmo JSON que o SPA monta em `js/estado.js`)
+
+```json
+{
+  "texto": "aposentadoria",
+  "filtros": { "secao": ["Câmara Superior de Recursos Fiscais"] },
+  "excluir": { "turma": ["3ª Turma"] },
+  "datas":   { "dt_sessao": { "de": "2024-01-01", "ate": "2024-12-31" } },
+  "ordem":   { "campo": "dt_sessao", "direcao": "desc" },
+  "pagina": 1, "tamanho": 20,
+  "facetas": ["secao", "camara", "turma", "relator", "ano_sessao", "ano_publicacao"],
+  "destaque": true
+}
+```
+
+- Valores do MESMO campo = OU; `excluir` é o NOT do mesmo vocabulário.
+- Datas em `YYYY-MM-DD` (a CLI recebe DD/MM/YYYY e converte).
+- Sem `ordem`: a API escolhe — relevância quando há `texto`, senão `dt_sessao desc`.
+- URL da tela espelha o corpo: `?q=…&f.<campo>=…&x.<campo>=…&de.<campo>=…&ate.<campo>=…&o=campo:dir&p=2&n=50`
+  (é assim que `03.04-filtros-aplicados.png` foi tirado) — **permalink reutilizável**.
+
+### Resposta
+
+```json
+{ "total": 18825, "pagina": 1, "tamanho": 20, "totalPaginas": 942,
+  "limitado": false, "parcial": false,
+  "ordem": { "campo": "relevancia", "direcao": "desc" },
+  "resultados": [ … ], "facetas": { "secao": [ { "valor": "…", "total": 11579 } ] } }
+```
+
+- `limitado: true` → o total passa da janela navegável de 20.000.
+- `parcial: true`  → a base não concluiu a consulta; o total pode estar incompleto.
+
+### Campos do item (o card da tela, `03.02-resultados.png`)
+
+```
+processo  decisao  secao  camara  turma  relator
+ano_sessao  anomes_sessao  dt_sessao
+ano_publicacao  anomes_publicacao  dt_publicacao
+ementa  decisao_texto  arquivo_indexado  sem_conteudo  arquivo_pdf  id  trechos
+```
+
+`id` identifica o julgado; `decisao` é o número citável; `arquivo_pdf` vira o permalink
+`/documentos/<arquivo_pdf>`. `trechos` são os destaques (com `<em>`) — na tela eles
+aparecem sob o rótulo **"TRECHOS DO ACÓRDÃO"**.
+
+## O que SUMIU em relação ao Solr
+
+| O que havia | Hoje |
+|---|---|
+| `conteudo_txt` (inteiro teor em texto, de graça no payload) | **não existe**: `conteudo` é `card:false`/`exporta:false`, `/api/documento/<id>` = 404, parâmetro `campos` = 400 "campo desconhecido". Sobraram os `trechos` e o PDF |
+| facet/filtro `materia_s` (126 valores) | **campo extinto** — não está em `/api/capacidades` |
+| `rows` até 10.000, `start` 500.000 | `tamanho` ≤ 100, `pagina × tamanho` ≤ 20.000 (HTTP 400 `limite_paginacao`) |
+| `OR` aceito e IGNORADO (mm=100%) | **`OR` é disjunção de verdade**: `vale OR transporte` 161.624 × `vale transporte` 31.039 |
+| nº de processo só com máscara | com **ou sem** máscara (a API normaliza). O nº de **decisão** ainda exige máscara: `2802000639` = 0 |
+| PDF em `/acordaos2/pdfs/processados/<arq>` | `/documentos/<arq>` — **ainda embrulhado em PGCOPY** |
+
+## Filtros da tela (painel esquerdo de `03.02-resultados.png`)
+
+```
+Número do processo   00000.000000/0000-00   filtro `processo`   (aceita sem máscara)
+Número do acórdão    Ex.: 9101-002.402      filtro `decisao`    (EXIGE máscara)
+Relator              autocomplete           filtro `relator`    (/api/sugestoes)
+Câmara / Turma       autocomplete           filtros `camara` / `turma`
+Data da sessão       dd/mm/aaaa até …       datas.dt_sessao
+Data da publicação   dd/mm/aaaa até …       datas.dt_publicacao
+Mês da publicação    AAAAMM (ex.: 201610)   filtro `anomes_publicacao`
+Decisão              palavras da decisão    filtro `decisao_texto`
+```
+
+Painel do meio = **REFINAR RESULTADOS**: facetas de Seção, Câmara, Turma, Relator,
+Ano da sessão e Ano da publicação, cada valor com contagem (é o que `--listar` lê) e
+com o ícone de **excluir** (o `excluir` do corpo). Rodapé: total, "Página 1 de N",
+navegação e o seletor de 20 por página.
+
+## Onde isso está no código
+
+`src/CARFNavigator.js` (as 12 ressalvas em cabeçalho), `src/CARFCrawler.js`,
+`src/CARFChecker.js`, `src/CARFTestes.js` (15 testes de integração) e
+`CLAUDE-CARF.md`. Os testes 15 e 2 são sentinelas desta migração: o 15 afirma que o
+Solr antigo segue 404, e o 2, que o parâmetro `campos` segue recusado — se um deles
+cair, a base mudou outra vez.

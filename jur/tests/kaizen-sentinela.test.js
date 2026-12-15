@@ -280,6 +280,22 @@ test('disjuntor: duas duvidas seguidas no mesmo tribunal pulam o resto dele', as
   assert.equal(chamados.filter((t) => t === 'tjpr').length, 4, 'duas tentativas em cada um dos dois casos');
 });
 
+test('portal_fora: repete uma vez e alimenta o disjuntor (CARF fora do ar nao vira tres cards)', async () => {
+  const chamados = [];
+  const casos = [caso('carf'), caso('carf', 'periodoPublicacao'), caso('carf', 'numero')];
+  const r = await rodarSentinela({
+    casos, kaizen: espiao, esperaEntreMs: 0, esperaRetentativaMs: 0, home: tmp(),
+    executarFn: async (t) => {
+      chamados.push(t);
+      return { ok: false, resultados: [], erro: 'CARF fora do ar: acordaos.economia.gov.br:443 não completou a conexão em 15000ms' };
+    },
+  });
+  assert.deepEqual(r.itens.map((i) => [i.capacidade, i.status, i.classe]), [
+    ['periodoJulgamento', 'falha', 'portal_fora'], ['periodoPublicacao', 'falha', 'portal_fora'], ['numero', 'pulado', null],
+  ]);
+  assert.equal(chamados.length, 4, 'duas tentativas em cada um dos dois casos');
+});
+
 test('disjuntor so conta duvidas seguidas: um ok no meio zera', async () => {
   let i = 0;
   const casos = [caso('tjpr'), caso('tjpr', 'periodoPublicacao'), caso('tjpr', 'numero')];

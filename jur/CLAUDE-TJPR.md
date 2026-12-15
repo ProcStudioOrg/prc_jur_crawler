@@ -249,3 +249,23 @@ Ajuda oficial: `human-codegen/TJPR/01-jurisprudencia/02-busca-livre-e-operadores
     buscar, nem para baixar inteiro teor. Só itens em segredo de justiça geram
     registro de auditoria do lado do tribunal (o filtro
     `segredoJustica=pesquisar com` é o default).
+
+19. **HTTP 5xx no `pesquisa.do` é queda passageira do servidor do TJPR — não é
+    bug nosso, e o crawler agora diz isso.** A sentinela pegou `HTTP 503` seis
+    vezes entre 29/10 e 11/12/2026 (busca com filtro de data, busca sem filtro e
+    consulta por número); em 12/12/2026, às 11h, os mesmos três pedidos voltaram
+    em HTTP 200, com o `pesquisa.do` idêntico — nenhum campo do Struts mudou.
+    Desde a 1.7.2 o Navigator **repete** 5xx (3 tentativas, espera crescente de
+    2 s e 4 s) e, se persistir, levanta
+    `TJPR fora do ar: <rota> respondeu HTTP <status> em 3 tentativas: <texto do
+    servidor>`. O prefixo é lido por `servidor/kaizen/classificar.js` como
+    `portal_fora`, a classe que a sentinela retenta e que alimenta o disjuntor.
+    Antes a mensagem era `TJPR respondeu HTTP 503`, que caía em `desconhecido`
+    — **a única classe fora de `RETENTAR`** —, e uma queda de minuto do tribunal
+    abria card de conserto com seletor nenhum a procurar.
+    Vale para as quatro rotas: `actionType=iniciar` (que antes não conferia
+    status nenhum e deixava a busca falhar sem JSESSIONID), `actionType=pesquisar`,
+    a ficha do julgado e o `ajax.do` das facetas.
+    **4xx não é repetido nem chamado de "fora do ar"**: é contrato (campo que o
+    Struts recusa, id de documento que não existe) e tem de aparecer como bug
+    nosso. Teste: `tests/tjpr-portal-fora.test.js`.

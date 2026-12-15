@@ -1,0 +1,52 @@
+## 4. Como o STF responde com o portal EM MANUTENÇÃO (07/12/2026)
+
+Print: `04.01-portal-em-manutencao.png`
+URL:   https://portal.stf.jus.br/processos/listarProcessos.asp?classe=RCL&numeroProcesso=88673
+
+Terceiro estado da consulta processual, descoberto em 07/12/2026 pela sentinela das 04:00
+(falha 282 do FFD). Não é o detalhe (seção 01/02) nem a tela de busca vazia do processo
+inexistente (seção 03): **o portal inteiro sai do ar e redireciona para um bucket S3**.
+
+Medido às 05:30 (-03) de 07/12/2026, em todas as consultas testadas (`classe=ARE`,
+`classe=ADI`, `numeroUnico=...`, e a própria raiz `portal.stf.jus.br/`):
+
+    HTTP/2 302
+    location: http://portal.stf.jus.br.s3-website-sa-east-1.amazonaws.com
+    server: volt-adc
+    x-volterra-location: sp4-sao
+
+E o destino, em **HTTP puro** (bucket de website do S3 não fala TLS):
+
+    HTTP/1.1 200 OK
+    Server: AmazonS3
+    Content-Type: text/html          (charset UTF-8, ao contrário do portal, que é latin-1)
+    <title>Portal do STF em manutenção</title>
+
+A página diz, com todas as letras: "MANUTENÇÃO EM ANDAMENTO", "COMUNICADO — Indisponibilidade
+Temporária do Portal do STF", "passa por manutenção técnica necessária à atualização de sua
+infraestrutura tecnológica". **Não anuncia prazo de volta.**
+
+### As duas consequências para o crawler
+
+1. **`https.request` não segue esse salto.** O redirecionamento aponta para `http:` e o Node
+   recusa com `Protocol "http:" not supported. Expected "https:"` — erro nosso, não do STF,
+   que o Kaizen classificava como `desconhecido` (a classe que manda procurar seletor
+   quebrado). `STFNavigator._get` passou a escolher o módulo pelo protocolo do alvo, com teto
+   de 5 saltos, e sem levar o cookie do WAF para fora de `jurisprudencia.stf.jus.br`.
+
+2. **"Não redirecionou para `detalhe.asp`" deixou de significar "processo não existe".** Esse
+   era o teste de existência da seção 03, e com o portal fora ele transformaria processo real
+   em processo inventado — o avesso do verificador anti-alucinação.
+   `STFNavigator.manutencaoDoPortal()` separa os três estados pela URL **final**:
+
+       detalhe.asp?incidente=N        → processo autuado existe
+       ainda em portal.stf.jus.br     → processo não existe (seção 03)
+       saiu de portal.stf.jus.br      → PORTAL FORA DO AR ("STF fora do ar: ...")
+
+### O que continua funcionando
+
+`jurisprudencia.stf.jus.br` é **outro host** e não foi afetado: busca, paginação, facetas,
+inteiro teor e a consulta por classe+número na base de jurisprudência responderam normalmente
+no mesmo minuto (`./bin/jur stf -q "auxilio-acidente" -m 1` → 280 resultados; `-n "Rcl 88673"`
+→ 2 documentos). O que o portal era o único a provar — a **autuação** e a ponte
+**CNJ → classe+número** — é o que fica indisponível enquanto durar a manutenção.
