@@ -24,6 +24,10 @@ Reading this section is mandatory.
 - `agents/Merger_Agent.md` -> how a reviewed PR gets merged.
 <!-- MANDATORY-BLOCK:END -->
 
+## Tarefas no terminal (piloto)
+
+Leia [CLAUDE-TAREFAS.md](CLAUDE-TAREFAS.md) para usar `./agents/backlog` e consultar o histórico PRC. O Linear continua oficial até o corte coordenado; não execute as duas filas em paralelo.
+
 ## Repo facts
 - Repository: `ProcStudioOrg/prc_jur_crawler`
 - Base branch (`<base>`): `main`
@@ -65,6 +69,12 @@ npx playwright install chromium
 ./bin/jur tjgo -q '"auxílio-acidente"' -m 2 --json
 ./bin/jur <comando> --help
 ```
+
+Checkers que consultam o DataJud (CNJ) usam a chave pública de `jur/src/datajudKey.js`. Quando o
+CNJ rotaciona a chave (401 "api key has been invalidated"), o processo busca a atual em
+<https://datajud-wiki.cnj.jus.br/api-publica/acesso/> (no máximo uma vez a cada 10 min, só em
+memória) e repete a consulta uma vez. `DATAJUD_API_KEY` sobrescreve a chave e desliga essa
+renovação; a opção `apiKey` de um checker também.
 
 ## Versão Web: Rodar em container (com browser, API, MCP e interface)
 

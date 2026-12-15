@@ -132,6 +132,64 @@ function limparHtml(s) {
 }
 
 /**
+ * 🔴 CONEXÃO QUE O TRF2 ACEITA E NÃO ATENDE É QUEDA DELE (medido em 13/12/2026,
+ * depois de a sentinela das 04:00 pegar três vezes — 07:02, 07:04 e 07:06 — o erro
+ * cru do Node `Client network socket disconnected before secure TLS connection was
+ * established`, na busca por período de publicação e na consulta por número).
+ *
+ * O que foi medido às 15h do mesmo dia, de DUAS redes independentes (a desta
+ * máquina, banda larga no PR, e a do h2, VPS em outro datacenter):
+ *   - o TCP de `eproc.trf2.jus.br:443` **abre** (SYN/ACK em ~0,1 s);
+ *   - o `ClientHello` sai e o servidor **não responde nada** — 25 a 37 s de silêncio
+ *     e então EOF, que é exatamente a frase acima;
+ *   - `www.trf2.jus.br` (177.47.101.157, outro host do mesmo bloco) faz o mesmo, e a
+ *     porta 80 também fica muda. Não é um host só, nem um vhost aposentado.
+ * Duas redes sem relação, dois hosts e as duas portas: é o front-end do tribunal
+ * fora, não o nosso IP barrado — bloqueio por IP responde na hora (RST imediato ou
+ * página de WAF), não depois de meio minuto de silêncio.
+ *
+ * 🔴 O QUE ESTAVA QUEBRADO ERA A NOSSA REAÇÃO. A mensagem crua do Node não casa
+ * padrão nenhum de `servidor/kaizen/classificar.js` e caía em `desconhecido` — a
+ * ÚNICA classe que a sentinela NÃO retenta (`RETENTAR` em `sentinela.js`) e que não
+ * alimenta o disjuntor. Queda do tribunal abria card de conserto com seletor nenhum
+ * a procurar, e as três ocorrências do dia eram o mesmo minuto do TRF2.
+ *
+ * Agora, esgotadas as tentativas, a mensagem é
+ * `TRF2 fora do ar: <rota> …`, que o Kaizen lê como `portal_fora` — igual a CARF,
+ * TCE-BA, TCE-PR, TJDFT e TJPR. Dois modos entram aqui, e só eles:
+ *   1. **não atendeu**: TCP aceito e nenhuma resposta (EOF no handshake TLS,
+ *      `socket hang up`, `ECONNRESET`, `EPIPE`, `ETIMEDOUT`, prazo nosso estourado);
+ *   2. **HTTP 5xx** persistente, que é erro declarado do servidor dele.
+ *
+ * ⚠️ O QUE NÃO ENTRA, de propósito (mesma linha do TRF4 em `classificar.js`):
+ *   - `ECONNREFUSED` — recusa imediata também é a cara de bloqueio; fica como está,
+ *     para o painel não ler bloqueio do nosso egresso como queda do tribunal;
+ *   - `ENOTFOUND`/`EAI_AGAIN` — DNS que some pode ser host APOSENTADO, isto é, "o
+ *     site mudou". Foi assim que `juris.trf2.jus.br` saiu do ar em 2026, e chamar
+ *     isso de queda esconderia a próxima migração;
+ *   - **4xx**, que é contrato: sobe na hora, sem retentativa e sem "fora do ar",
+ *     porque tem de aparecer como bug nosso.
+ */
+const FORA_DO_AR = 'TRF2 fora do ar';
+
+/** Nome curto da rota, para a mensagem dizer QUAL pedido não foi atendido. @private */
+function rotaDe(url) {
+  const m = String(url).match(/jurisprudencia\/([a-z_]+)/i);
+  return m ? m[1] : String(url).replace(/^https?:\/\//, '').split('?')[0];
+}
+
+/**
+ * `true` quando o servidor aceitou a conexão e não falou. É o conjunto medido em
+ * 13/12/2026 mais os primos do mesmo modo de falha; `ECONNREFUSED` e DNS ficam
+ * de fora de propósito (ver o bloco acima). @private
+ */
+function naoAtendeu(err) {
+  const alvo = `${err?.code ?? ''} ${err?.message ?? ''}`;
+  return /\bECONNRESET\b|\bEPIPE\b|\bETIMEDOUT\b|socket disconnected before secure TLS|socket hang up|Timeout de \d+ms/i
+    .test(alvo);
+}
+
+/**
  * ⚠️ A RESSALVA MAIS IMPORTANTE DO TRF2 — o espaço quebra a busca.
  *
  * Neste portal, dois termos separados por ESPAÇO não viram "termo1 E termo2":
@@ -197,12 +255,21 @@ class TRF2Navigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 60000;
     this.retries = options.retries ?? 2;
+    /** espera entre retentativas; cresce com a tentativa. Baixe nos testes. */
+    this.retryDelayMs = options.retryDelayMs ?? 2000;
     this.log = options.log ?? (() => {});
     this.userAgent = options.userAgent ??
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
   }
 
-  /** Requisição crua com retries; resposta decodificada como latin-1. @private */
+  /**
+   * Requisição crua com retries; resposta decodificada como latin-1.
+   *
+   * Retenta o que pode mudar na próxima tentativa (não-resposta e 5xx) e, esgotadas
+   * as tentativas, nomeia a queda do tribunal — ver o bloco `FORA_DO_AR` acima. 4xx
+   * sobe na primeira, sem retentativa: é contrato, e tem de aparecer como bug nosso.
+   * @private
+   */
   _request(method, url, bodyLatin1 = null, attempt = 0) {
     return new Promise((resolve, reject) => {
       const req = https.request(url, {
@@ -223,7 +290,11 @@ class TRF2Navigator {
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
           const buffer = Buffer.concat(chunks);
-          if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode} em ${url}`));
+          if (res.statusCode !== 200) {
+            const err = new Error(`HTTP ${res.statusCode} em ${url}`);
+            err.statusHttp = res.statusCode;
+            return reject(err);
+          }
           resolve({ buffer, text: buffer.toString('latin1'), headers: res.headers });
         });
         res.on('error', reject);
@@ -233,12 +304,24 @@ class TRF2Navigator {
       if (bodyLatin1 != null) req.write(bodyLatin1);
       req.end();
     }).catch((err) => {
+      const status = err?.statusHttp ?? null;
+      // 4xx é contrato: repetir dá o mesmo erro e chamar de queda do tribunal esconderia bug nosso.
+      if (status !== null && status < 500) throw err;
       if (attempt < this.retries) {
-        const espera = 2000 * (attempt + 1);
+        const espera = this.retryDelayMs * (attempt + 1);
         this.log(`Retentativa ${attempt + 1}/${this.retries} em ${espera}ms: ${err.message}`);
         return new Promise((r) => setTimeout(r, espera)).then(() => this._request(method, url, bodyLatin1, attempt + 1));
       }
-      throw err;
+      // Só os dois modos provados como do servidor dele viram "fora do ar"; o resto
+      // (recusa imediata, DNS, erro nosso) sobe com a mensagem crua, como antes.
+      if (status === null && !naoAtendeu(err)) throw err;
+      const tentativas = this.retries + 1;
+      if (status !== null) {
+        throw new Error(`${FORA_DO_AR}: ${rotaDe(url)} respondeu HTTP ${status} em ${tentativas} `
+          + 'tentativas (erro do servidor do tribunal)');
+      }
+      throw new Error(`${FORA_DO_AR}: ${HOST} aceitou a conexão e não respondeu em ${tentativas} `
+        + `tentativas (${err.message})`);
     });
   }
 
@@ -502,6 +585,9 @@ TRF2Navigator.TIPOS_DOCUMENTO = TIPOS_DOCUMENTO;
 TRF2Navigator.TIPOS_POR_ORIGEM = TIPOS_POR_ORIGEM;
 TRF2Navigator.TAMANHOS_PAGINA = TAMANHOS_PAGINA;
 TRF2Navigator.ORDENACAO = ORDENACAO;
+TRF2Navigator.FORA_DO_AR = FORA_DO_AR;
+TRF2Navigator.naoAtendeu = naoAtendeu;
+TRF2Navigator.rotaDe = rotaDe;
 TRF2Navigator.normalizarQuery = normalizarQuery;
 TRF2Navigator.limparHtml = limparHtml;
 

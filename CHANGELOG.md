@@ -11,7 +11,7 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
-## 1.7.3 — 12/12/2026
+## 1.7.5 — 15/12/2026
 
 - **STJ — palavra composta colada no texto do PDF.** O `pdftotext` no modo padrão tira o
   hífen do fim da linha e junta as partes: "AUXÍLIO-⏎ACIDENTE" virava "AUXÍLIOACIDENTE", e
@@ -19,7 +19,72 @@ aqui. No primeiro boot de cada release o servidor avisa o FFD
   são juntadas mantendo o hífen. Medido em 16 PDFs de 2026: todo hífen de fim de linha é
   composto ("fático-probatório", "vale-pedágio", "e-STJ"); o STJ não hifeniza por sílaba.
 - `jur stj --complementar --complementar-refazer-pdf` devolve à fila os acórdãos já
-  completados pelo PDF, para baixá-los de novo (10 mil na rodada da 1.7.1).
+  completados pelo PDF, para baixá-los de novo (10 mil na rodada da 1.7.1). Roda só com a trava
+  do complemento (outra rodada em andamento = erro, nada apagado) e uma vez por índice: repetir
+  o comando retoma a fila sem apagar o que já foi refeito.
+
+## 1.7.4 — 14/12/2026
+
+- **Chave do DataJud.** O CNJ invalidou a chave pública que 11 checkers tinham fixa (STJ, TRF2,
+  TRF4, TRF6, TJAP, TJCE, TJDFT, TJMA, TJMG, TJRN, TJRR): todo `--datajud` voltava 401. A chave
+  agora mora em `jur/src/datajudKey.js`, com a nova chave como padrão; num 401 o processo busca
+  a chave atual na wiki do CNJ (uma busca por vez, no máximo a cada 10 min) e repete a consulta
+  uma vez. `DATAJUD_API_KEY` e a opção `apiKey` continuam valendo e desligam a renovação.
+
+## 1.7.3 — 13/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 12 e 13/12/2026. Nenhum dos dois tribunais mudou de
+tela: num deles o portal está fora, no outro ele devolveu algo que não era a listagem. Os dois
+consertos são o crawler saber **dizer de quem é a falha** em vez de acusar defeito próprio ou,
+pior, ausência de julgado. Sem mudança de contrato da API.
+
+- **TRF2 — conexão aceita e não atendida é queda do tribunal, retentada e nomeada.** A sentinela
+  pegou três vezes em 20 minutos (13/12, 07:02–07:06) o erro cru do Node `Client network socket
+  disconnected before secure TLS connection was established`, na busca por período de publicação
+  e na consulta por número. Medido em camadas às 15h, de **duas redes independentes** (esta
+  máquina e o h2): o TCP de `eproc.trf2.jus.br:443` abre em ~0,1 s, o ClientHello sai e o
+  servidor fica **mudo por 25–37 s** até o EOF; `www.trf2.jus.br` (outro host do bloco
+  177.47.101.x) e a **porta 80** fazem o mesmo. Duas redes sem relação, dois hosts e as duas
+  portas = front-end do tribunal fora, não o nosso IP barrado — bloqueio recusa na hora, e não
+  derrubaria o site institucional junto.
+  O que estava quebrado era a reação: a mensagem crua não casa padrão nenhum de
+  `classificar.js` — **nem contém a palavra "timeout"** — e caía em `desconhecido`, a única
+  classe fora de `RETENTAR` na sentinela. Queda do tribunal não era retentada, não acionava o
+  disjuntor e abria card de conserto com seletor nenhum a procurar: o mesmo buraco do
+  `net::ERR_TIMED_OUT` do TRF4 na 1.5.8 e do `This operation was aborted` do TJAL na 1.5.5.
+  Agora `_request` (o único ponto por onde passam as seis rotas do módulo) decide pelo desfecho:
+  não-resposta (`ECONNRESET`, `EPIPE`, `ETIMEDOUT`, EOF no handshake, `socket hang up`, prazo
+  nosso estourado) e HTTP 5xx repetem em 3 tentativas com espera crescente e, persistindo, saem
+  como `TRF2 fora do ar: …` — o prefixo que o Kaizen lê como `portal_fora`, igual a CARF,
+  TCE-BA, TCE-PR, TJDFT e TJPR. **`ECONNREFUSED` e `ENOTFOUND` ficam de fora de propósito**
+  (recusa imediata tem cara de bloqueio; DNS que some pode ser host aposentado — foi assim que
+  `juris.trf2.jus.br` saiu do ar), e **4xx sobe na primeira tentativa**, sem retentativa e sem
+  "fora do ar", porque é contrato. Formulário, charset ISO-8859-1, seletores, `normalizarQuery()`
+  e parser intocados; prints mantidos, porque o TLS morre antes do HTTP e não há tela a
+  fotografar. Ressalva em `CLAUDE-TRF2.md` §13, teste em `tests/trf2-portal-fora.test.js`
+  (9 casos offline, incluindo a verificação de que a mensagem antiga caía em `desconhecido`).
+
+- **TCE-PR — resposta que não é a listagem deixa de sair como "nenhum julgado".** A sentinela de
+  12/12 devolveu `vazio_suspeito` nos **dois** casos do TCE-PR, com dois minutos de diferença e
+  cada um já depois da retentativa dela; em 13/12 os dois voltaram sozinhos (25 julgados em
+  01–31/07/2026; o processo 784072/2025 com o acórdão 2034/2026). O crawler não sabia distinguir
+  "a base não tem isso" de "isto não é a listagem" — e este portal tem as duas cascas de HTTP 200
+  já mapeadas: corpo vazio de app pool reciclando (IIS 10) e a tela de login do SSO, servida com
+  200. Nesses casos `total()` devolve `null`, e `total ?? 0` transformava **"não sei" em "não
+  existe"**, com `success: true`: no painel saía `vazio_suspeito` ("filtro quebrado") em vez de
+  `portal_fora`, e na consulta por número saía "processo não encontrado" de um acórdão que
+  existe — a armadilha do TJAL na 1.5.5, aqui dentro de um verificador.
+  Medido em 13/12: as **quatro** respostas legítimas trazem `var totalRegistros`, inclusive as de
+  zero (`licitação` 433.818 B/18156; termo inexistente 610 B/0; número inexistente 610 B/0;
+  página 99999 618 B/18156). A busca passa a conferir esse marcador: 200 sem ele é retentado
+  (3 tentativas, 10 s e 20 s) e, persistindo, sai como `TCE-PR fora do ar: Busca respondeu HTTP
+  200 com o corpo vazio | com a tela de login do SSO | sem a pagina de resultados (N bytes)`.
+  **Zero declarado continua zero**, sem retentativa; **detalhe e PDF não passam pela conferência**
+  (lá não há página de resultados). Formulário, ordem do POST e parser intocados. Ressalva em
+  `CLAUDE-TCEPR.md`, 6 testes novos em `tests/portal-fora.test.js`.
+
+Gate desta release: `npm test` 940 ok · `npm run test:browser` 116 ok · `npm run aceite --rapido`
+aprovado. Racionais em `agents/rationals/2026-12-13-agente-fixer-{trf2,tcepr}.md`.
 
 ## 1.7.2 — 12/12/2026
 
