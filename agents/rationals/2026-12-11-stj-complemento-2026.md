@@ -76,7 +76,7 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
   o limite do STJ e a escrita no SQLite. Por isso há uma rodada de complemento por índice (arquivo
   com pid), e o diário pula enquanto ela roda. Há também `busy_timeout` de 5 min.
 
-## Hífen de palavra composta (1.7.3, 12/12/2026)
+## Hífen de palavra composta (1.7.5, 12/12/2026; era 1.7.3 no PR, renumerada no merge)
 
 - **Como apareceu.** Na primeira busca real em produção ("auxílio-acidente e termo inicial",
   acórdãos de fev–nov/2026), a ementa do AgInt no AREsp 3220545 veio como "AUXÍLIOACIDENTE".
@@ -91,3 +91,8 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
 - **Ritmo real no h2:** 10 mil acórdãos de 20:44 a ~08:30 UTC (~850/h, o previsto), quando o
   deploy da 1.7.2 (agente-fixer, TJPR) recriou o container e matou a rodada. Deploy no h2
   durante a recuperação a interrompe; ela é retomada rodando o comando de novo.
+- **Reabertura segura (revisão do PR #20, aplicada no merge em 15/12/2026).** A reabertura roda
+  dentro da trava do complemento: com outra rodada em andamento, a flag sai com erro sem apagar
+  nada. E é de uma vez por índice (marca `acordaos-pdf-raw` na tabela `manutencao`, gravada na
+  mesma transação): repetir o comando depois de um deploy só retoma a fila, em vez de apagar os
+  acórdãos já baixados com `-raw` e recomeçar as ~12 h.

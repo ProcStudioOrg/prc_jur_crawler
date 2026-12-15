@@ -323,19 +323,25 @@ async function complementarDecisoes(db, {
 }
 
 // Devolve à fila os acórdãos já complementados pelo PDF (texto, ementa e FTS saem; órgão e data
-// de julgamento ficam). Usado uma vez na 1.7.3: o pdftotext sem `-raw` tinha colado as palavras
-// compostas quebradas no fim da linha.
+// de julgamento ficam). Usado uma vez na 1.7.5: o pdftotext sem `-raw` tinha colado as palavras
+// compostas quebradas no fim da linha. Uma vez por índice: a marca em `manutencao` sai na mesma
+// transação, e repetir o comando (rodada interrompida por deploy) só retoma a fila, sem apagar
+// de novo o que já foi baixado com `-raw`. Chamar com a trava do complemento já pega.
+const MARCA_REFAZER_PDF = 'acordaos-pdf-raw';
 function reabrirAcordaosPdf(db) {
   prepararSchema(db);
+  db.exec('CREATE TABLE IF NOT EXISTS manutencao (chave TEXT PRIMARY KEY, feito_em TEXT NOT NULL)');
+  if (db.prepare('SELECT 1 FROM manutencao WHERE chave = ?').get(MARCA_REFAZER_PDF)) return { reabertos: 0, jaFeito: true };
   const seqs = db.prepare("SELECT seq FROM documentos INDEXED BY ix_doc_fonte WHERE fonte_texto = ?").all(FONTE_ACORDAO).map((r) => r.seq);
   const delFts = db.prepare('DELETE FROM fts_documentos WHERE rowid = ?');
   const upd = db.prepare('UPDATE documentos SET tem_texto = 0, texto = NULL, ementa = NULL, fonte_texto = NULL, url_textos = NULL WHERE seq = ?');
   db.exec('BEGIN');
   try {
     for (const s of seqs) { delFts.run(s); upd.run(s); }
+    db.prepare('INSERT INTO manutencao (chave, feito_em) VALUES (?, ?)').run(MARCA_REFAZER_PDF, new Date().toISOString());
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
-  return seqs.length;
+  return { reabertos: seqs.length, jaFeito: false };
 }
 
 // ---------------------------------------------------------------- trava
