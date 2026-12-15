@@ -52,6 +52,13 @@ Mapeamento: [`human-codegen/STJ/08-dados-abertos/00-mapeamento.md`](human-codege
    (~20 mil acórdãos por dia), respeita o `Retry-After` do 429 e para se o STJ começar a recusar
    (403/desafio). Uma rodada por índice (trava `<índice>.complemento.lock`): a sincronização
    diária pula o complemento enquanto a recuperação roda.
+   O PDF vira texto com `pdftotext -raw`: sem `-raw` o pdftotext tira o hífen do fim da linha e
+   cola a palavra composta ("AUXÍLIO-⏎ACIDENTE" virava "AUXÍLIOACIDENTE"); o STJ não hifeniza por
+   sílaba, então "letra-⏎letra" é juntado mantendo o hífen. Os acórdãos completados antes disso
+   (1.7.1) voltam à fila **uma vez** com `jur stj --complementar --complementar-desde 2026-01-01
+   --complementar-refazer-pdf`. A reabertura só roda com a trava na mão (outra rodada em andamento
+   = erro, nada apagado) e fica marcada no índice: repetir o comando depois de um deploy só retoma
+   a fila, sem apagar o que já foi baixado de novo.
 2. **Órgão deduzido.** Parte dos acórdãos diz só "acordam os Ministros da Turma". O órgão vem
    do espelho, quando há, ou é deduzido pelo órgão dominante do ministro no ano
    (`orgaoInferido: true`, com aviso). Confira antes de citar o órgão.

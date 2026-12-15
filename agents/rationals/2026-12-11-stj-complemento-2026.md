@@ -75,3 +75,24 @@ documentos. Bruno, em 11/12/2026: "BOM DIA PODE PROSSEGUIR. TEMOS COMO MELHORAR 
 - **Trava.** A recuperação leva dias e cruza as sincronizações das 06:00. As duas disputariam
   o limite do STJ e a escrita no SQLite. Por isso há uma rodada de complemento por índice (arquivo
   com pid), e o diário pula enquanto ela roda. Há também `busy_timeout` de 5 min.
+
+## Hífen de palavra composta (1.7.5, 12/12/2026; era 1.7.3 no PR, renumerada no merge)
+
+- **Como apareceu.** Na primeira busca real em produção ("auxílio-acidente e termo inicial",
+  acórdãos de fev–nov/2026), a ementa do AgInt no AREsp 3220545 veio como "AUXÍLIOACIDENTE".
+  O `pdftotext` no modo padrão desfaz a hifenização no fim da linha e cola as duas partes. Com
+  `-raw` o hífen fica ("AUXÍLIO-" + "ACIDENTE").
+- **Medição.** Em 16 PDFs de 2026 (4 + 12 sorteados), todo hífen de fim de linha é de palavra
+  composta ou é travessão; nenhuma palavra foi quebrada por sílaba. **Decisão:** usar `-raw` e
+  juntar "letra-⏎letra" como "letra-letra", mesmo com rodapé de página no meio.
+- **O que já tinha entrado.** Os ~10 mil acórdãos completados pela 1.7.1 voltam à fila com
+  `--complementar-refazer-pdf`: saem texto, ementa e FTS; órgão e data de julgamento ficam.
+  As decisões do DJEN não são afetadas, porque vêm em HTML.
+- **Ritmo real no h2:** 10 mil acórdãos de 20:44 a ~08:30 UTC (~850/h, o previsto), quando o
+  deploy da 1.7.2 (agente-fixer, TJPR) recriou o container e matou a rodada. Deploy no h2
+  durante a recuperação a interrompe; ela é retomada rodando o comando de novo.
+- **Reabertura segura (revisão do PR #20, aplicada no merge em 15/12/2026).** A reabertura roda
+  dentro da trava do complemento: com outra rodada em andamento, a flag sai com erro sem apagar
+  nada. E é de uma vez por índice (marca `acordaos-pdf-raw` na tabela `manutencao`, gravada na
+  mesma transação): repetir o comando depois de um deploy só retoma a fila, em vez de apagar os
+  acórdãos já baixados com `-raw` e recomeçar as ~12 h.

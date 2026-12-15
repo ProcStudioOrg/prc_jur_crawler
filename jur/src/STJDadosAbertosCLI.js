@@ -19,13 +19,27 @@ function deveUsarScon(opts) {
 const diasAtras = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
 // Acórdãos pelo PDF do STJ, decisões pelo DJEN. Erro de uma fonte não impede a outra.
-async function complementar(db, { arquivo, desde, ate = null, limite = Infinity, intervaloMs = 4300, log }) {
+// `refazerPdf` (--complementar-refazer-pdf) só roda com a trava na mão: apagar textos enquanto
+// outra rodada baixa de novo os mesmos acórdãos perderia o que ela já refez.
+async function complementar(db, { arquivo, desde, ate = null, limite = Infinity, intervaloMs = 4300, refazerPdf = false, log }) {
   const trava = comp.adquirirTrava(arquivo);
   if (!trava.ok) {
+    if (refazerPdf) {
+      const msg = `outra rodada de complemento em andamento (pid ${trava.pid}); --complementar-refazer-pdf não roda junto, nada foi apagado`;
+      log(`complemento: ${msg}`);
+      return { desde, pulado: msg, erros: [msg] };
+    }
     log(`complemento: outra rodada em andamento (pid ${trava.pid}); esta pula`);
     return { desde, pulado: `outra rodada em andamento (pid ${trava.pid})`, erros: [] };
   }
-  try { return await complementarComTrava(db, { desde, ate, limite, intervaloMs, log }); } finally { trava.soltar(); }
+  try {
+    if (refazerPdf) {
+      const r = comp.reabrirAcordaosPdf(db);
+      log(r.jaFeito ? 'refazer: este índice já foi reaberto antes; a rodada só retoma a fila'
+        : `refazer: ${r.reabertos} acórdãos do PDF voltaram para a fila`);
+    }
+    return await complementarComTrava(db, { desde, ate, limite, intervaloMs, log });
+  } finally { trava.soltar(); }
 }
 
 async function complementarComTrava(db, { desde, ate, limite, intervaloMs, log }) {
@@ -90,6 +104,7 @@ async function executar(opts, { log, jsonMode }) {
       ate: opts.complementarAte || null,
       limite: opts.complementarLimite ? parseInt(opts.complementarLimite, 10) : Infinity,
       intervaloMs: opts.complementarIntervalo ? parseInt(opts.complementarIntervalo, 10) : 4300,
+      refazerPdf: !!opts.complementarRefazerPdf,
       log,
     });
     rel.orgaosInferidos = da.inferirOrgaos(db);

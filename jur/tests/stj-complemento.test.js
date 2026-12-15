@@ -90,6 +90,27 @@ test('limparTextoPdf tira o rodapé de assinatura que corta o parágrafo', () =>
   assert.equal(comp.registroDoTexto('AREsp 2590415/PI (2024/0078434-8) RELATOR'), '202400784348');
 });
 
+test('limparTextoPdf junta a palavra composta quebrada no fim da linha, mantendo o hífen', () => {
+  // AgInt no AREsp 3220545 (27/11/2026), como o pdftotext -raw devolve.
+  const t = comp.limparTextoPdf([
+    'EMENTA', 'PROCESSUAL CIVIL E PREVIDENCIÁRIO. AGRAVO INTERNO. AUXÍLIO-', 'ACIDENTE. ALEGAÇÃO DE OFENSA AOS ARTS. 489.',
+    'REEXAME DO CONJUNTO FÁTICO-', '',
+    'Documento eletrônico VDA1 assinado eletronicamente nos termos do Art.1º §2º inciso III da Lei 11.419/2006',
+    'Signatário(a): HERMAN BENJAMIN Assinado em: 24/11/2026', '\fPROBATÓRIO. Súmula 7/STJ (e-', 'STJ, fls. 245-', '247).',
+    '-', 'Embargos rejeitados.',
+  ].join('\n'));
+  assert.match(t, /AGRAVO INTERNO\. AUXÍLIO-ACIDENTE\. ALEGAÇÃO/);
+  assert.match(t, /FÁTICO-PROBATÓRIO\. Súmula 7\/STJ \(e-STJ, fls\. 245-247\)\./);
+  assert.match(t, /\n-\nEmbargos rejeitados\./, 'travessão sozinho na linha fica como está');
+  const { DatabaseSync } = require('node:sqlite');
+  if (!semFts5) {
+    const db = new DatabaseSync(':memory:');
+    db.exec("CREATE VIRTUAL TABLE f USING fts5(t, tokenize = 'unicode61 remove_diacritics 2')");
+    db.prepare('INSERT INTO f VALUES (?)').run(t);
+    assert.equal(db.prepare(`SELECT count(*) n FROM f WHERE f MATCH '"auxilio acidente"'`).get().n, 1, 'a busca por auxílio-acidente acha');
+  }
+});
+
 test('acórdão sem texto: PDF do julgamento eletrônico com a sessão da página intermediária', { skip: semFts5 || false }, async () => {
   const db = indice();
   const fetchFn = stjFalso();
@@ -131,6 +152,53 @@ test('acórdão: uma sessão para todos (1 pedido por acórdão), ritmo do limit
   assert.equal(fetchFn.chamadas.filter((c) => c.url.includes('/mediado/')).length, 2, 'só a página do primeiro acórdão (repetida depois do 429)');
   assert.ok(esperas.includes(8000), 'Retry-After 7 s + 1 s de folga');
   assert.ok(esperas.filter((ms) => ms > 4000 && ms <= 4300).length >= 3, 'um pedido a cada ~4,3 s');
+});
+
+test('reabrirAcordaosPdf devolve à fila só os acórdãos do PDF, e tira o texto da busca', { skip: semFts5 || false }, async () => {
+  const db = indice();
+  await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: async () => PDF_TEXTO, intervaloMs: 0 });
+  comp.gravarTexto(db, 357480481, { texto: 'REsp 2829272/SP (2024/0282721-0)\nDECISÃO\nTexto do DJEN.', fonte: 'djen', url: null });
+  assert.deepEqual(comp.reabrirAcordaosPdf(db), { reabertos: 1, jaFeito: false });
+  const r = db.prepare('SELECT tem_texto, texto, fonte_texto, orgao FROM documentos WHERE seq = 357904996').get();
+  assert.deepEqual({ ...r }, { tem_texto: 0, texto: null, fonte_texto: null, orgao: 'TERCEIRA TURMA' });
+  assert.equal(da.buscar(db, 'omissão inexistente', {}).filter((x) => x.seqDocumento === 357904996 && x.temInteiroTeor).length, 0);
+  assert.equal(db.prepare('SELECT fonte_texto FROM documentos WHERE seq = 357480481').get().fonte_texto, 'djen', 'decisão do DJEN fica');
+});
+
+test('reabrirAcordaosPdf é de uma vez por índice: repetir o comando não apaga o que já foi refeito', { skip: semFts5 || false }, async () => {
+  const db = indice();
+  await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: async () => PDF_TEXTO, intervaloMs: 0 });
+  assert.equal(comp.reabrirAcordaosPdf(db).reabertos, 1);
+  // A rodada retomada baixa de novo (agora com -raw)...
+  await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: async () => PDF_TEXTO, intervaloMs: 0 });
+  assert.equal(db.prepare('SELECT tem_texto FROM documentos WHERE seq = 357904996').get().tem_texto, 1);
+  // ...e o operador repete o comando com a flag: nada volta para a fila.
+  assert.deepEqual(comp.reabrirAcordaosPdf(db), { reabertos: 0, jaFeito: true });
+  const r = db.prepare('SELECT tem_texto, fonte_texto FROM documentos WHERE seq = 357904996').get();
+  assert.deepEqual({ ...r }, { tem_texto: 1, fonte_texto: 'julgamento-eletronico' });
+});
+
+test('--complementar-refazer-pdf com outra rodada em andamento não apaga nada e sai com erro', { skip: semFts5 || false }, async () => {
+  const cli = require('../src/STJDadosAbertosCLI');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jur-stj-refazer-'));
+  const arq = path.join(dir, 'i.sqlite');
+  let db = da.abrirIndice(arq);
+  da.ingerirDia(db, { dia: '20260212', metadados: [meta(357904996, 'ACÓRDÃO', 'AREsp 1826296', '202100189403')], textos: [] });
+  await comp.complementarAcordaos(db, { fetchFn: stjFalso(), extrairTexto: async () => PDF_TEXTO, intervaloMs: 0 });
+  db.close();
+  fs.writeFileSync(`${arq}.complemento.lock`, String(process.ppid)); // outra rodada viva
+  const saidas = [];
+  const escrever = process.stdout.write;
+  process.stdout.write = (t) => { saidas.push(String(t)); return true; };
+  let cod;
+  try {
+    cod = await cli.executar({ complementar: true, complementarRefazerPdf: true, indice: arq }, { log: () => {}, jsonMode: true });
+  } finally { process.stdout.write = escrever; }
+  assert.equal(cod, 1);
+  assert.equal(JSON.parse(saidas.join('')).success, false);
+  db = da.abrirIndice(arq);
+  assert.equal(db.prepare('SELECT tem_texto FROM documentos WHERE seq = 357904996').get().tem_texto, 1, 'o texto ficou');
+  db.close();
 });
 
 test('acórdão: STJ recusando (403/desafio) interrompe a rodada em vez de insistir', { skip: semFts5 || false }, async () => {

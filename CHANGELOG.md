@@ -11,6 +11,18 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.5 — 15/12/2026
+
+- **STJ — palavra composta colada no texto do PDF.** O `pdftotext` no modo padrão tira o
+  hífen do fim da linha e junta as partes: "AUXÍLIO-⏎ACIDENTE" virava "AUXÍLIOACIDENTE", e
+  a busca por auxílio-acidente não achava esse trecho. Agora o texto sai com `-raw` e as partes
+  são juntadas mantendo o hífen. Medido em 16 PDFs de 2026: todo hífen de fim de linha é
+  composto ("fático-probatório", "vale-pedágio", "e-STJ"); o STJ não hifeniza por sílaba.
+- `jur stj --complementar --complementar-refazer-pdf` devolve à fila os acórdãos já
+  completados pelo PDF, para baixá-los de novo (10 mil na rodada da 1.7.1). Roda só com a trava
+  do complemento (outra rodada em andamento = erro, nada apagado) e uma vez por índice: repetir
+  o comando retoma a fila sem apagar o que já foi refeito.
+
 ## 1.7.4 — 14/12/2026
 
 - **Chave do DataJud.** O CNJ invalidou a chave pública que 11 checkers tinham fixa (STJ, TRF2,
