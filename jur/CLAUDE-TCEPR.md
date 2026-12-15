@@ -182,6 +182,36 @@ classifica como **`portal_fora`** (igual a CARF e TCE-BA). **4xx não é repetid
 contrato, e continua saindo como `Consulta respondeu HTTP 404`. Coberto em
 `tests/portal-fora.test.js` (offline).
 
+### 🔴 ZERO só é zero se a resposta for a página de resultados (13/12/2026)
+
+A sentinela de 12/12/2026 devolveu **`vazio_suspeito` nos dois casos do TCE-PR** —
+busca por período (09:03) e consulta por número (09:05) —, cada um já depois da
+retentativa dela; em 13/12 os dois voltaram sozinhos (25 julgados em 01–31/07/2026 e o
+processo `784072/2025` com o acórdão 2034/2026). Não houve mudança nenhuma no portal.
+
+O que o crawler não sabia era **distinguir "a base não tem isso" de "isto não é a
+listagem"**. Quem prova que a resposta é a listagem é `var totalRegistros`, e as
+quatro respostas legítimas o trazem — medido em 13/12/2026:
+
+| pedido | bytes | `var totalRegistros` | cards |
+|---|---|---|---|
+| `licitação` | 433.818 | 18156 | 10 |
+| termo inexistente (`zzqqxyw9`) | 610 | 0 | 0 |
+| número inexistente (`9999991`) | 610 | 0 | 0 |
+| página 99999 de `licitação` | 618 | 18156 | 0 |
+
+Logo, **200 sem o marcador não é zero**: é corpo vazio (app pool reciclando), a tela de
+login do SSO (que este portal serve com 200 — ver a nota da API) ou resposta truncada.
+Antes isso virava `total = null` → `totalResults = 0` → `success: true` com zero
+julgado, e no painel saía `vazio_suspeito` ("filtro quebrado") em vez de "o portal não
+respondeu" — a armadilha que o TJAL pagou na 1.5.5. Agora a busca retenta (3 tentativas)
+e, persistindo, diz
+`TCE-PR fora do ar: Busca respondeu HTTP 200 com o corpo vazio|com a tela de login do SSO|sem a pagina de resultados (N bytes) em 3 tentativas`
+→ classe `portal_fora`. **Zero declarado continua zero** (`0 registros encontrados` com
+`var totalRegistros = 0` sai como zero, sem retentativa), e **detalhe e PDF não passam
+por essa conferência** — lá não há página de resultados, só status. Coberto em
+`tests/portal-fora.test.js` (offline).
+
 ### ✅ O que foi medido e está bem
 
 - **Partição por colegiado fecha exata**: Pleno 10.918 + 1ª Câmara 3.555 +

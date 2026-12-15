@@ -1,6 +1,7 @@
 // src/TJMAChecker.js
 const https = require('node:https');
 const cnj = require('./cnj');
+const datajudKey = require('./datajudKey');
 
 /**
  * Checker for TJMA: confirms that a process number really exists.
@@ -25,14 +26,13 @@ const cnj = require('./cnj');
  *   the JurisConsult block is lifted. Say so when you cite.
  *
  * Docs: https://datajud-wiki.cnj.jus.br/api-publica/
- * The public key is published by CNJ and may rotate — override with the
- * DATAJUD_API_KEY environment variable when it does.
+ * The public key is published by CNJ and may rotate: src/datajudKey.js fetches
+ * the current one from the wiki on a 401; DATAJUD_API_KEY overrides it.
  *
  * CLI: node src/TJMAChecker.js <numero-processo-CNJ>
  */
 
 const DATAJUD_URL = 'https://api-publica.datajud.cnj.jus.br/api_publica_tjma/_search';
-const DATAJUD_KEY_PADRAO = 'cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==';
 
 /** TJMA na numeração CNJ: Justiça Estadual (J=8), tribunal 10. */
 const TJMA_JUSTICA = 8;
@@ -40,7 +40,8 @@ const TJMA_TRIBUNAL = 10;
 
 class TJMAChecker {
   constructor(options = {}) {
-    this.apiKey = options.apiKey ?? process.env.DATAJUD_API_KEY ?? DATAJUD_KEY_PADRAO;
+    // Só a chave explícita; sem ela vale datajudKey (env, renovada ou padrão).
+    this.apiKey = options.apiKey;
     this.timeout = options.timeout ?? 60000;
     this.retries = options.retries ?? 2;
     this.log = options.log ?? (() => {});
@@ -48,12 +49,12 @@ class TJMAChecker {
 
   /** POST JSON no DataJud. @private */
   _post(body, attempt = 0) {
-    return new Promise((resolve, reject) => {
+    return datajudKey.comChave((chave) => new Promise((resolve, reject) => {
       const payload = JSON.stringify(body);
       const req = https.request(DATAJUD_URL, {
         method: 'POST',
         headers: {
-          Authorization: `APIKey ${this.apiKey}`,
+          Authorization: `APIKey ${chave}`,
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
         },
@@ -63,7 +64,7 @@ class TJMAChecker {
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf-8');
           if (res.statusCode !== 200) {
-            return reject(new Error(`DataJud HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
+            return reject(datajudKey.erroHttp(res.statusCode, text, 200));
           }
           try { resolve(JSON.parse(text)); } catch (e) { reject(new Error(`DataJud JSON inválido: ${e.message}`)); }
         });
@@ -73,8 +74,9 @@ class TJMAChecker {
       req.on('error', reject);
       req.write(payload);
       req.end();
-    }).catch((err) => {
-      if (attempt < this.retries) {
+    }), this.apiKey).catch((err) => {
+      // 401 já teve sua renovação de chave em comChave; repetir não adianta.
+      if (err.statusCode !== 401 && attempt < this.retries) {
         const delay = 3000 * (attempt + 1);
         this.log(`Retry ${attempt + 1}/${this.retries} after ${delay}ms: ${err.message}`);
         return new Promise((r) => setTimeout(r, delay)).then(() => this._post(body, attempt + 1));

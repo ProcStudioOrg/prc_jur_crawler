@@ -198,6 +198,17 @@ O container de validação pré-troca (o teste de `/api/v1/saude` antes do `ln -
 `-e KAIZEN_WEBHOOK_URL= -e JUR_SENTINELA=0 -e LINEAR_API_KEY=`: ele compartilha `.env` e
 volumes com a produção e não pode mandar falha nem abrir card, nem rodar a sentinela.
 
+## DataJud (CNJ)
+
+| Env | O que faz | Padrão |
+|---|---|---|
+| `DATAJUD_API_KEY` | Fixa a chave pública da API do DataJud usada pelos checkers (`--datajud`). Com ela, a renovação automática fica desligada | vazio: chave publicada no commit, renovada sozinha |
+
+Sem a env, um 401 do DataJud faz o processo buscar a chave atual na
+[wiki do CNJ](https://datajud-wiki.cnj.jus.br/api-publica/acesso/) (no máximo uma vez a cada
+10 min, só em memória) e repetir a consulta uma vez. Ver `jur/src/datajudKey.js`. O
+`compose.yml` não repassa essa env: para fixar a chave no container, acrescente-a lá.
+
 ## Conexão ProcStudio (saldo compartilhado)
 
 Fluxo e estados de erro em [`docs/procstudio-llm.md`](../docs/procstudio-llm.md). Todas as envs são

@@ -126,9 +126,43 @@ const ORDENACOES = ['', 'DataPublicacaoDesc', 'DataPublicacaoAsc'];
 
 /**
  * Prefixo das falhas em que o problema é do servidor do TCE-PR (HTTP 5xx que
- * persiste). O classificador do Kaizen lê "fora do ar" como `portal_fora`.
+ * persiste, ou HTTP 200 que não é a página de resultados). O classificador do
+ * Kaizen lê "fora do ar" como `portal_fora`.
  */
 const FORA_DO_AR = 'TCE-PR fora do ar';
+
+/**
+ * 🔴 ZERO SÓ É ZERO SE A RESPOSTA FOR A PÁGINA DE RESULTADOS — e é `var
+ *    totalRegistros` que prova que é (medido em 13/12/2026, depois de a sentinela
+ *    de 12/12 às 09:03 e 09:05 devolver `vazio_suspeito` nos DOIS casos do TCE-PR,
+ *    busca por período e consulta por número, cada um já com a retentativa dela).
+ *
+ *    As quatro respostas legítimas do `Buscar` carregam o marcador, inclusive as
+ *    de zero — foi o que a medição mostrou:
+ *
+ *    | pedido                         | bytes   | `var totalRegistros` | cards |
+ *    |--------------------------------|---------|----------------------|-------|
+ *    | `licitação`                    | 433.818 | 18156                |  10   |
+ *    | termo inexistente (`zzqqxyw9`)  |     610 | 0                    |   0   |
+ *    | número inexistente (`9999991`)  |     610 | 0                    |   0   |
+ *    | página 99999 de `licitação`     |     618 | 18156                |   0   |
+ *
+ *    Logo, 200 **sem** o marcador não é "a base não tem isso": é outra coisa no
+ *    lugar da listagem — corpo vazio de app pool reciclando, a tela de login do
+ *    SSO (que este portal serve com 200, ver o bloco da API acima) ou resposta
+ *    truncada. Antes isso virava `total = null` → `totalResults = 0` →
+ *    `success: true` com zero resultado, e no painel saía `vazio_suspeito`
+ *    ("filtro quebrado") em vez de "o portal não respondeu" — a mesma armadilha
+ *    que o TJAL pagou na 1.5.5. Agora é retentado e nomeado `fora do ar`.
+ *
+ * ⚠️ O que isto NÃO faz: transformar zero declarado em erro. `0 registros
+ *    encontrados` com `var totalRegistros = 0` continua sendo zero de verdade, e
+ *    sai como zero.
+ */
+const MARCADOR_RESULTADOS = /var\s+totalRegistros\s*=/i;
+
+/** A casca de 200 mais provável aqui: a tela de login do SSO do Tribunal. */
+const CASCA_LOGIN = /cia\.tce\.pr\.gov\.br|AppKey=|name="senha"|type="password"/i;
 
 class TCEPRNavigator {
   constructor(options = {}) {
@@ -140,29 +174,66 @@ class TCEPRNavigator {
   }
 
   /**
-   * Repete `fn` enquanto o status for 5xx; se não sair do 5xx, lança
-   * "TCE-PR fora do ar". @private
+   * O que há de errado com a resposta, do ponto de vista do SERVIDOR dele — ou
+   * `null` se não há. 5xx é erro declarado; a casca de 200 é a de cima.
+   * `motivoCasca` é opcional: só a BUSCA sabe reconhecer a página de resultados.
+   * @private
    */
-  async _com5xx(rota, fn) {
+  _motivo(r, motivoCasca) {
+    if (r.status >= 500) return `respondeu HTTP ${r.status}`;
+    if (r.status === 200 && motivoCasca) return motivoCasca(r);
+    return null;
+  }
+
+  /**
+   * Repete `fn` enquanto a resposta for do tipo que pode mudar na próxima
+   * tentativa (5xx, ou casca de 200 na busca); persistindo, lança
+   * "TCE-PR fora do ar". 4xx sobe sem retentativa: é contrato. @private
+   */
+  async _comRetentativa(rota, fn, motivoCasca = null) {
     let r = await fn();
-    for (let i = 0; r.status >= 500 && i < this.retries5xx; i++) {
+    let motivo = this._motivo(r, motivoCasca);
+    for (let i = 0; motivo && i < this.retries5xx; i++) {
       const espera = this.retryDelayMs * (i + 1);
-      this.log(`   ${rota} respondeu HTTP ${r.status}; nova tentativa em ${espera / 1000}s`);
+      this.log(`   ${rota} ${motivo}; nova tentativa em ${espera / 1000}s`);
       await new Promise((ok) => setTimeout(ok, espera));
       r = await fn();
+      motivo = this._motivo(r, motivoCasca);
     }
-    if (r.status >= 500) {
-      throw new Error(`${FORA_DO_AR}: ${rota} respondeu HTTP ${r.status} em `
+    if (motivo) {
+      throw new Error(`${FORA_DO_AR}: ${rota} ${motivo} em `
         + `${this.retries5xx + 1} tentativas (erro do servidor do tribunal)`);
     }
     return r;
+  }
+
+  /** Compatibilidade: 5xx e nada mais (detalhe e PDF não têm página de resultados). @private */
+  _com5xx(rota, fn) {
+    return this._comRetentativa(rota, fn);
+  }
+
+  /**
+   * `null` se a resposta é a página de resultados (com ou sem julgado); a razão,
+   * em uma linha, se não é. Ver o bloco `MARCADOR_RESULTADOS`. @private
+   */
+  static _semPaginaDeResultados(r) {
+    const html = r.html ?? '';
+    if (MARCADOR_RESULTADOS.test(html)) return null;
+    const bytes = Buffer.byteLength(html, 'utf8');
+    if (!html.trim()) return 'respondeu HTTP 200 com o corpo vazio';
+    if (CASCA_LOGIN.test(html)) return `respondeu HTTP 200 com a tela de login do SSO (${bytes} bytes)`;
+    return `respondeu HTTP 200 sem a pagina de resultados (${bytes} bytes, sem "var totalRegistros")`;
   }
 
   /** POST cru do formulário de busca. Devolve `{ status, html }`. */
   async buscar(params = {}) {
     const valores = { ...PADROES, ...params };
     const body = CAMPOS.map((k) => `${k}=${encodeURIComponent(valores[k] ?? '')}`).join('&');
-    return this._com5xx('Busca', () => this._post(CAMINHO_BUSCA, body));
+    return this._comRetentativa(
+      'Busca',
+      () => this._post(CAMINHO_BUSCA, body),
+      TCEPRNavigator._semPaginaDeResultados,
+    );
   }
 
   /** GET de um permalink de documento (`/Pesquisa/Visualizar/<slug>/<id>`). */
@@ -290,6 +361,7 @@ class TCEPRNavigator {
 }
 
 TCEPRNavigator.FORA_DO_AR = FORA_DO_AR;
+TCEPRNavigator.MARCADOR_RESULTADOS = MARCADOR_RESULTADOS;
 
 module.exports = TCEPRNavigator;
 module.exports.CAMPOS = CAMPOS;

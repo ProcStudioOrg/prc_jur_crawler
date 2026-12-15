@@ -11,9 +11,134 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
-## Unreleased — documentação interna
+## 1.7.4 — 14/12/2026
 
-- Piloto de tarefas no terminal: projeto `jurcrawler`, consulta do histórico PRC em `procstudio` e instruções dos agentes. Linear permanece oficial; sem mudança de release ou deploy.
+- **Chave do DataJud.** O CNJ invalidou a chave pública que 11 checkers tinham fixa (STJ, TRF2,
+  TRF4, TRF6, TJAP, TJCE, TJDFT, TJMA, TJMG, TJRN, TJRR): todo `--datajud` voltava 401. A chave
+  agora mora em `jur/src/datajudKey.js`, com a nova chave como padrão; num 401 o processo busca
+  a chave atual na wiki do CNJ (uma busca por vez, no máximo a cada 10 min) e repete a consulta
+  uma vez. `DATAJUD_API_KEY` e a opção `apiKey` continuam valendo e desligam a renovação.
+
+## 1.7.3 — 13/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 12 e 13/12/2026. Nenhum dos dois tribunais mudou de
+tela: num deles o portal está fora, no outro ele devolveu algo que não era a listagem. Os dois
+consertos são o crawler saber **dizer de quem é a falha** em vez de acusar defeito próprio ou,
+pior, ausência de julgado. Sem mudança de contrato da API.
+
+- **TRF2 — conexão aceita e não atendida é queda do tribunal, retentada e nomeada.** A sentinela
+  pegou três vezes em 20 minutos (13/12, 07:02–07:06) o erro cru do Node `Client network socket
+  disconnected before secure TLS connection was established`, na busca por período de publicação
+  e na consulta por número. Medido em camadas às 15h, de **duas redes independentes** (esta
+  máquina e o h2): o TCP de `eproc.trf2.jus.br:443` abre em ~0,1 s, o ClientHello sai e o
+  servidor fica **mudo por 25–37 s** até o EOF; `www.trf2.jus.br` (outro host do bloco
+  177.47.101.x) e a **porta 80** fazem o mesmo. Duas redes sem relação, dois hosts e as duas
+  portas = front-end do tribunal fora, não o nosso IP barrado — bloqueio recusa na hora, e não
+  derrubaria o site institucional junto.
+  O que estava quebrado era a reação: a mensagem crua não casa padrão nenhum de
+  `classificar.js` — **nem contém a palavra "timeout"** — e caía em `desconhecido`, a única
+  classe fora de `RETENTAR` na sentinela. Queda do tribunal não era retentada, não acionava o
+  disjuntor e abria card de conserto com seletor nenhum a procurar: o mesmo buraco do
+  `net::ERR_TIMED_OUT` do TRF4 na 1.5.8 e do `This operation was aborted` do TJAL na 1.5.5.
+  Agora `_request` (o único ponto por onde passam as seis rotas do módulo) decide pelo desfecho:
+  não-resposta (`ECONNRESET`, `EPIPE`, `ETIMEDOUT`, EOF no handshake, `socket hang up`, prazo
+  nosso estourado) e HTTP 5xx repetem em 3 tentativas com espera crescente e, persistindo, saem
+  como `TRF2 fora do ar: …` — o prefixo que o Kaizen lê como `portal_fora`, igual a CARF,
+  TCE-BA, TCE-PR, TJDFT e TJPR. **`ECONNREFUSED` e `ENOTFOUND` ficam de fora de propósito**
+  (recusa imediata tem cara de bloqueio; DNS que some pode ser host aposentado — foi assim que
+  `juris.trf2.jus.br` saiu do ar), e **4xx sobe na primeira tentativa**, sem retentativa e sem
+  "fora do ar", porque é contrato. Formulário, charset ISO-8859-1, seletores, `normalizarQuery()`
+  e parser intocados; prints mantidos, porque o TLS morre antes do HTTP e não há tela a
+  fotografar. Ressalva em `CLAUDE-TRF2.md` §13, teste em `tests/trf2-portal-fora.test.js`
+  (9 casos offline, incluindo a verificação de que a mensagem antiga caía em `desconhecido`).
+
+- **TCE-PR — resposta que não é a listagem deixa de sair como "nenhum julgado".** A sentinela de
+  12/12 devolveu `vazio_suspeito` nos **dois** casos do TCE-PR, com dois minutos de diferença e
+  cada um já depois da retentativa dela; em 13/12 os dois voltaram sozinhos (25 julgados em
+  01–31/07/2026; o processo 784072/2025 com o acórdão 2034/2026). O crawler não sabia distinguir
+  "a base não tem isso" de "isto não é a listagem" — e este portal tem as duas cascas de HTTP 200
+  já mapeadas: corpo vazio de app pool reciclando (IIS 10) e a tela de login do SSO, servida com
+  200. Nesses casos `total()` devolve `null`, e `total ?? 0` transformava **"não sei" em "não
+  existe"**, com `success: true`: no painel saía `vazio_suspeito` ("filtro quebrado") em vez de
+  `portal_fora`, e na consulta por número saía "processo não encontrado" de um acórdão que
+  existe — a armadilha do TJAL na 1.5.5, aqui dentro de um verificador.
+  Medido em 13/12: as **quatro** respostas legítimas trazem `var totalRegistros`, inclusive as de
+  zero (`licitação` 433.818 B/18156; termo inexistente 610 B/0; número inexistente 610 B/0;
+  página 99999 618 B/18156). A busca passa a conferir esse marcador: 200 sem ele é retentado
+  (3 tentativas, 10 s e 20 s) e, persistindo, sai como `TCE-PR fora do ar: Busca respondeu HTTP
+  200 com o corpo vazio | com a tela de login do SSO | sem a pagina de resultados (N bytes)`.
+  **Zero declarado continua zero**, sem retentativa; **detalhe e PDF não passam pela conferência**
+  (lá não há página de resultados). Formulário, ordem do POST e parser intocados. Ressalva em
+  `CLAUDE-TCEPR.md`, 6 testes novos em `tests/portal-fora.test.js`.
+
+Gate desta release: `npm test` 940 ok · `npm run test:browser` 116 ok · `npm run aceite --rapido`
+aprovado. Racionais em `agents/rationals/2026-12-13-agente-fixer-{trf2,tcepr}.md`.
+
+## 1.7.2 — 12/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 11/12/2026. O TJPR **não mudou de tela e não nos
+bloqueou**: ele caiu por minutos, e o conserto foi o crawler saber dizer isso em vez de acusar
+defeito próprio. Sem mudança de contrato da API.
+
+- **TJPR — HTTP 5xx no `pesquisa.do` é queda do servidor do tribunal, retentada e nomeada.**
+  A sentinela pegou `TJPR respondeu HTTP 503` seis vezes entre 29/10 e 11/12/2026, em três
+  pedidos diferentes (busca com filtro de data, busca sem filtro e consulta por número) — o que
+  já descarta filtro quebrado. Em 12/12/2026, às 11h, os mesmos três voltaram em HTTP 200
+  (145.429 julgados para "dano moral"; 1.829 no julgamento de agosto; o processo
+  0004575-91.2026.8.16.0075 com o acórdão da 15ª Câmara Cível) e a suíte contra o portal fechou
+  16/16: o `pesquisa.do` é o mesmo Struts, com os mesmos campos.
+  O que estava quebrado era a reação. `buscar()` lançava no primeiro `!res.ok`, **sem nenhuma
+  retentativa**, e `iniciar()` não conferia status nenhum — 503 ali deixava o JSESSIONID nulo e
+  a falha só aparecia no POST seguinte. Pior, `TJPR respondeu HTTP 503` não casava padrão de
+  `classificar.js` e caía em `desconhecido`, **a única classe fora de `RETENTAR`** na sentinela:
+  queda de minuto do tribunal não era retentada, não acionava o disjuntor e abria card de
+  conserto com seletor nenhum a procurar — a mesma armadilha que o TRF4 pagou na 1.5.8 e o STF
+  na 1.5.12.
+  Agora as quatro rotas (`actionType=iniciar`, `actionType=pesquisar`, a ficha do julgado e o
+  `ajax.do` das facetas) passam por `_fetchOk`: 5xx repete em 3 tentativas com espera crescente
+  (2 s e 4 s) e, persistindo, levanta `TJPR fora do ar: <rota> respondeu HTTP <status> em 3
+  tentativas` — o prefixo que o Kaizen lê como `portal_fora`, igual a CARF, TCE-BA, TCE-PR e
+  TJDFT. O corpo da resposta entra como texto legível, não HTML cru: é a única pista de qual
+  camada do TJPR caiu. **4xx sobe na hora, sem retentativa e sem "fora do ar"** — é contrato
+  (campo que o Struts recusa, id de documento que não existe) e tem de aparecer como bug nosso.
+  Formulário, seletores, charset e parser intocados; prints do mapeamento mantidos, porque a tela
+  é a mesma. Ressalva em `CLAUDE-TJPR.md` §19, teste em `tests/tjpr-portal-fora.test.js`
+  (8 casos offline, incluindo a verificação de que a mensagem antiga caía em `desconhecido`).
+
+## 1.7.1 — 11/12/2026
+
+Correções do complemento de textos do STJ depois da primeira rodada no h2.
+
+- **Ritmo do STJ.** O julgamento eletrônico limita ~15 pedidos por minuto por IP (o 16º leva
+  429 com `Retry-After`). A 1.7.0 fazia 2 sessões paralelas e parou depois de 8 acórdãos.
+  Agora: 1 pedido a cada 4,3 s, em série, e o 429 espera o `Retry-After` e repete. Uma sessão
+  serve para o PDF de qualquer acórdão, então é 1 pedido por acórdão (~20 mil por dia).
+  `--complementar-paralelo` virou `--complementar-intervalo <ms>`.
+- **Recuo do DJEN.** A publicação de 09/12/2026 veio do DJEN de 04/12, com 5 dias corridos de
+  distância, porque 07/12 saiu vazio e 08/12 é o Dia da Justiça. A 1.7.0 recuava só 4 dias.
+  Agora recua até 10 e para no primeiro dia que casa.
+- **Uma rodada por índice.** Trava `<índice>.complemento.lock`: a sincronização diária pula o
+  complemento enquanto a recuperação roda, e o SQLite espera até 5 min por um lock
+  (`busy_timeout`) em vez de falhar.
+
+## 1.7.0 — 11/12/2026
+
+STJ: o índice completa os textos que o STJ publicou sem íntegra nos dados abertos. Em 2026 só
+37% dos documentos tinham texto (93–98% em 2021–2025), porque o STJ publica muitos dias com o
+metadado completo e o zip quase vazio (12/02/2026: 4.960 decisões, um `.txt`).
+
+- **Acórdão pelo PDF do julgamento eletrônico do STJ** (`processo.stj.jus.br`, sem desafio do
+  Cloudflare), pedido pelo `SeqDocumento`, registro e data que o metadado já traz. Texto pelo
+  `pdftotext`; a imagem passa a ter `poppler-utils`.
+- **Decisão monocrática pela publicação no DJEN do CNJ** (API pública), casada pelo número de
+  registro no dia útil anterior. Teste real em 12/02/2026: 2.901 de 2.907 decisões.
+- Campo novo `fonteTexto` no resultado (`dados-abertos` | `julgamento-eletronico` | `djen`);
+  `urlFonte` aponta para a fonte do texto; `estatisticas.textoComplementado` conta por fonte.
+- `jur stj --sync` completa os últimos 45 dias (`--complementar-dias`, `--sem-complemento`);
+  `jur stj --complementar --complementar-desde AAAA-MM-DD` faz a recuperação do passado e para
+  sozinho se o STJ começar a recusar (403/desafio).
+- Índices parciais novos (`ix_doc_sem_texto`, `ix_doc_fonte`) e coluna `fonte_texto`, criados
+  na primeira abertura para escrita. No h2 o índice parcial leva alguns minutos para ser criado.
 
 ## 1.6.2 — 11/12/2026
 

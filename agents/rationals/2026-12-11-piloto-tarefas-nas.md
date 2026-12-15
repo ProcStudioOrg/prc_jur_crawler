@@ -17,6 +17,6 @@ Origem: pedido direto do usuário, encaminhado pela coordenação desta sessão.
 
 O Merger deve revisar o racional, os arquivos alterados e a evidência do wrapper antes de integrar. A regra de revisão em contexto separado permanece. A entrega inclui branch publicada e PR para revisão; o autor não faz merge nem deploy.
 
-Entrada interna em `CHANGELOG.md`, seção Unreleased. A versão de jur/package.json permanece para o próximo release: não há deploy nem mudança no crawler, API ou MCP.
+Sem entrada no `CHANGELOG.md` e sem versão nova: é documentação interna e comando local, sem deploy nem mudança no crawler, API ou MCP (como os relatórios `docs(agente-fixer)`). A seção `Unreleased` proposta no início foi retirada no merge, a pedido da revisão: o agente-fixer não sabe absorvê-la.
 
 Validação local PASS: sintaxe POSIX sh, comando ausente com saída 127, preservação literal de argumentos e código de saída, seleção de projeto, links locais, diff sem erros de whitespace e conteúdo novo sem segredos ou endpoints privados. A leitura JSON real pelo wrapper passou; somente contagens foram exibidas na sessão, sem conteúdo dos cards. Testes de aplicação não são usados para atribuir cobertura ao wrapper. HML é N/A para estes arquivos de instrução e comando local; deploy e corte operacional não fazem parte desta etapa.

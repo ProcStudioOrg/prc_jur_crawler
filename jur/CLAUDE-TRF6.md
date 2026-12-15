@@ -272,7 +272,7 @@ Sobre o **DataJud**: metadados processuais (classe, órgão, grau, movimentos), 
 ementa e sem inteiro teor — **não substitui o crawler**, mas responde "este
 processo existe no TRF6?". A API é instável (429 é comum), por isso só é
 consultada com `--datajud` e a falha nunca derruba a verificação principal.
-A chave pode ser sobrescrita por `DATAJUD_API_KEY`.
+A chave vem de `src/datajudKey.js` (renova sozinha num 401) e pode ser sobrescrita por `DATAJUD_API_KEY`.
 
 ## Ressalvas importantes
 
