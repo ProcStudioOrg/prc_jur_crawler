@@ -11,6 +11,7 @@ const CARFNavigator = require('../src/CARFNavigator');
 const TCEBANavigator = require('../src/TCEBANavigator');
 const TCEPRNavigator = require('../src/TCEPRNavigator');
 const TCEPRChecker = require('../src/TCEPRChecker');
+const TCEPRCrawler = require('../src/TCEPRCrawler');
 const { resumoErro } = require('../src/TCEBANavigator');
 const { classificar } = require('../servidor/kaizen/classificar');
 
@@ -203,6 +204,97 @@ test('TCE-PR: a consulta por numero tambem deixa de devolver "nao encontrado" na
   const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
   await assert.rejects(checker.consultarProcesso('784072/2025'),
     /^Error: TCE-PR fora do ar: Busca respondeu HTTP 200 sem a pagina de resultados \(\d+ bytes, sem "var totalRegistros"\)/);
+});
+
+// TCE-PR, 16/12/2026: a sentinela de 14 e 15/12 devolveu `vazio_suspeito` nos DOIS casos do
+// tribunal, ~04:10 BRT, DEPOIS do conserto da 1.7.3 (falha 289, regressao 1). Logo a resposta
+// daquela janela era a pagina de resultados de verdade (tem `var totalRegistros`) declarando 0
+// para `dano moral` em julho/2026 — que devolve 25 julgados horas depois — e "nao encontrado"
+// para o processo 784072/2025, cujo acordao 2034/2026 existe. Truncamento esta descartado: o
+// marcador fica a 97,2% do corpo, depois dos cards. A sonda do acervo (pagina 99999 de um termo
+// generico, 618 bytes) e o que separa "a base nao tem" de "a base nao respondeu".
+const PAGINA_ACERVO = (n) => `<div>pagina vazia</div><script>var totalRegistros = ${n};</script>`;
+
+/** Respostas por ORDEM de chamada (a ultima repete), contando cada pedido. */
+const postsEmSequencia = (...corpos) => {
+  const chamadas = [];
+  return {
+    chamadas,
+    fn: async (_caminho, body) => {
+      chamadas.push(String(body || ''));
+      return { status: 200, html: corpos[Math.min(chamadas.length - 1, corpos.length - 1)] };
+    },
+  };
+};
+
+const comCrawler = (nav) => new TCEPRCrawler({ log: () => {}, navigator: nav });
+
+test('TCE-PR: zero com o acervo VIVO continua zero — a sonda nao inventa erro', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsEmSequencia(PAGINA_ZERO, PAGINA_ACERVO(18199));
+  nav._post = p.fn;
+  const r = await comCrawler(nav).search('zzqqxyw9', {}, { maxPages: 1 });
+  assert.equal(r.length, 0);
+  assert.equal(r.totalResults, 0);
+  assert.equal(p.chamadas.length, 2, 'uma busca + uma sonda');
+  assert.match(decodeURIComponent(p.chamadas[1]), /PaginaAtual=99999/, 'a sonda e a pagina 99999');
+});
+
+test('TCE-PR: zero com o acervo TAMBEM zerado e queda da base, nao "nenhum julgado"', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsEmSequencia(PAGINA_ZERO, PAGINA_ACERVO(0));
+  nav._post = p.fn;
+  await assert.rejects(comCrawler(nav).search('dano moral', { dataInicio: '01/07/2026', dataFim: '31/07/2026' }, { maxPages: 1 }), (e) => {
+    assert.match(e.message, /^TCE-PR fora do ar: Busca declarou 0 registros e a sonda de acervo/);
+    assert.match(e.message, /declarou 0 \(erro do servidor do tribunal/);
+    assert.equal(classificar({ erro: e.message, rota: null }), 'portal_fora');
+    return true;
+  });
+  assert.equal(classificar({ erro: null, rota: null }), 'desconhecido',
+    'era assim que a falha 289 chegava: sem erro nenhum, so `vazio_suspeito` no painel');
+});
+
+test('TCE-PR: a consulta por numero nao diz "nao encontrado" com a base sem acervo', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  nav._post = postsEmSequencia(PAGINA_ZERO, PAGINA_ACERVO(0)).fn;
+  const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
+  // era o caso 2 da sentinela (784072/2025, acordao 2034/2026, que EXISTE) saindo
+  // como `encontrado: false` — negar julgado que a base nao mediu
+  await assert.rejects(checker.consultarProcesso('784072/2025'),
+    /^Error: TCE-PR fora do ar: Consulta declarou 0 registros e a sonda de acervo/);
+});
+
+test('TCE-PR: numero que de fato nao existe segue saindo como "nao encontrado"', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  nav._post = postsEmSequencia(PAGINA_ZERO, PAGINA_ACERVO(18199)).fn;
+  const checker = new TCEPRChecker({ log: () => {}, navigator: nav });
+  const r = await checker.consultarProcesso('9999991/2025');
+  assert.equal(r.encontrado, false);
+  assert.equal(r.total, 0);
+});
+
+test('TCE-PR: o acervo vivo e lembrado — zero em serie nao sonda duas vezes', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  const p = postsEmSequencia(PAGINA_ZERO, PAGINA_ACERVO(18199), PAGINA_ZERO);
+  nav._post = p.fn;
+  const crawler = comCrawler(nav);
+  await crawler.search('zzqqxyw9', {}, { maxPages: 1 });
+  await crawler.search('zzqqxyw8', {}, { maxPages: 1 });
+  assert.equal(p.chamadas.length, 3, 'duas buscas e UMA sonda: a sonda custa ~20 s');
+  TCEPRNavigator._esquecerAcervo();
+});
+
+test('TCE-PR: casca na SONDA tambem vira queda, nao zero', async () => {
+  TCEPRNavigator._esquecerAcervo();
+  const nav = new TCEPRNavigator({ log: () => {}, retryDelayMs: 1 });
+  nav._post = postsEmSequencia(PAGINA_ZERO, '').fn;
+  await assert.rejects(comCrawler(nav).search('dano moral', {}, { maxPages: 1 }),
+    /^Error: TCE-PR fora do ar: Busca respondeu HTTP 200 com o corpo vazio em 3 tentativas/);
 });
 
 test('TCE-PR: detalhe e PDF nao exigem pagina de resultados — so status', async () => {

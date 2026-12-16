@@ -212,6 +212,49 @@ e, persistindo, diz
 por essa conferência** — lá não há página de resultados, só status. Coberto em
 `tests/portal-fora.test.js` (offline).
 
+### 🔴 E ZERO DECLARADO só é zero se o ACERVO responder (16/12/2026)
+
+A sentinela de **14 e 15/12/2026** devolveu `vazio_suspeito` nos dois casos do TCE-PR de
+novo, ~04:10 BRT, **já com o conserto da 1.7.3 no ar** (falha 289 do FFD, regressão 1).
+Logo a resposta daquela janela **era** a página de resultados — ela trazia o
+`var totalRegistros` — e mesmo assim declarava **0** para `dano moral` em julho/2026, que
+devolve 25 julgados horas depois, e "não encontrado" para o processo `784072/2025`, cujo
+acórdão 2034/2026 existe. Base de Tribunal de Contas não perde e recupera 25 documentos
+entre 04:10 e 06:00.
+
+⚠️ **Truncamento está descartado por medição**: `var totalRegistros` fica a **97,2%** do
+corpo (543.076 de 558.995 bytes), **depois** dos cards. Resposta cortada perde o marcador
+e cai na casca da 1.7.3 — nunca chega aqui como "zero".
+
+Faltava a pergunta que a `jur-fixer` manda fazer diante de zero: **pergunte sem filtro**.
+A sonda é a página 99999 de um termo genérico — **618 bytes**, com o total do acervo e
+nenhum card (18.199 registros em 16/12/2026, 20 s de resposta):
+
+| sonda (16/12/2026) | bytes | `var totalRegistros` | cards |
+|---|---|---|---|
+| `licitação`, página 99999 | 618 | 18.199 | 0 |
+| termo inexistente (`zzqqxyw9`) | 610 | 0 | 0 |
+
+Agora, **toda** vez que a listagem sai sem julgado e declarando zero, o acervo é sondado
+antes de o zero seguir adiante (`TCEPRNavigator.confirmarZero`):
+
+- **acervo vivo** → o zero é zero de verdade, sai como zero, sem erro (é o caso de termo
+  que não existe mesmo);
+- **acervo também zerado, ou sem total** → `TCE-PR fora do ar: <Busca|Consulta> declarou 0
+  registros e a sonda de acervo ("licitação", pagina 99999) declarou 0 …` → classe
+  `portal_fora`, que a sentinela retenta e o disjuntor conta.
+
+Vale igual para a **consulta por número**: `encontrado: false` só sai daqui com o acervo
+vivo. Dizer que um acórdão não existe porque a base não respondeu é precisamente o que a
+`jur-verificador` existe para impedir.
+
+💰 **Custo e cache:** a sonda só roda quando a resposta foi zero, e o acervo vivo fica
+lembrado **10 minutos em memória de processo** (mesmo padrão da chave do DataJud), para
+que zero em série — usuário refinando termo, a sentinela com dois casos — não pague
+~20 s cada vez. Acervo zerado nunca é lembrado: é ele que decide chamar de queda.
+Coberto em `tests/portal-fora.test.js` (offline, inclusive o caso em que a própria sonda
+vem casca).
+
 ### ✅ O que foi medido e está bem
 
 - **Partição por colegiado fecha exata**: Pleno 10.918 + 1ª Câmara 3.555 +

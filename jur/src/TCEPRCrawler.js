@@ -190,6 +190,15 @@ class TCEPRCrawler {
       if (total !== null && out.length >= total) break;
     }
 
+    // 🔴 Zero também tem de provar que é zero: se a listagem não trouxe julgado
+    //    nenhum, o acervo é sondado antes de o zero sair daqui. Acervo vivo = zero
+    //    de verdade (segue como zero, sem erro); acervo zerado = base fora, e aí
+    //    `confirmarZero` lança `TCE-PR fora do ar` (falha 289 do FFD, 14-15/12/2026).
+    if (!out.length && (total ?? 0) === 0) {
+      const acervo = await this.navigator.confirmarZero('Busca');
+      this.log(`AVISO: 0 registros com o acervo vivo (${acervo} registros declarados): zero e zero.`);
+    }
+
     // ⚠️ Paginação medida como ESTÁVEL (a mesma página 3× devolve os mesmos ids,
     //    e pg1 ∩ pg2 = 0), mas deduplicamos por id assim mesmo: é barato e é o
     //    que separa "estável hoje" de "estável sempre".

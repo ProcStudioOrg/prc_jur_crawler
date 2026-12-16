@@ -164,6 +164,44 @@ const MARCADOR_RESULTADOS = /var\s+totalRegistros\s*=/i;
 /** A casca de 200 mais provável aqui: a tela de login do SSO do Tribunal. */
 const CASCA_LOGIN = /cia\.tce\.pr\.gov\.br|AppKey=|name="senha"|type="password"/i;
 
+/**
+ * 🔴 ZERO DECLARADO TAMBÉM PRECISA DE PROVA, E A PROVA É O ACERVO (16/12/2026).
+ *
+ *    A 1.7.3 ensinou a separar "a listagem veio vazia" de "veio outra coisa com
+ *    200" (casca). Faltava a terceira história, e é ela que a sentinela de 14 e
+ *    15/12/2026 pegou (falha 289 do FFD, duas madrugadas seguidas, ~04:10 BRT,
+ *    nos DOIS casos do tribunal): a resposta **é** a página de resultados, traz o
+ *    `var totalRegistros`, e declara **0** para uma busca que devolve 25 julgados
+ *    duas horas depois — `dano moral` em julho/2026 — e "não encontrado" para o
+ *    processo 784072/2025, cujo acórdão 2034/2026 existe. Base de Tribunal de
+ *    Contas não perde e recupera 25 documentos entre 04:10 e 06:00: o que
+ *    responde naquela janela é um índice vazio ou a meio caminho.
+ *
+ *    ⚠️ Truncamento está descartado por medição: `var totalRegistros` fica a
+ *    **97,2%** do corpo (543.076 de 558.995 bytes), depois dos cards. Resposta
+ *    cortada perde o marcador e cai na casca da 1.7.3 — nunca chega aqui.
+ *
+ *    A sonda é a própria invariante do repo ("na dúvida, pergunte sem filtro"):
+ *    a página 99999 de um termo genérico devolve **618 bytes** com o total do
+ *    acervo e nenhum card (18.199 registros em 16/12/2026, 20 s). Se o acervo
+ *    também vier 0, não foi a nossa busca que não achou nada — foi a base que
+ *    não tem nada para achar, e aí é `TCE-PR fora do ar`, não `vazio_suspeito`.
+ *
+ * ⚠️ O que isto NÃO faz, de novo: inventar julgado. Acervo vivo = zero continua
+ *    zero, sem erro e sem retentativa. A sonda só desmente o zero quando o
+ *    próprio portal se desmente.
+ */
+const SONDA_ACERVO = { TermoLivre: 'licitação', PaginaAtual: '99999', LinhasPorPagina: '10' };
+
+/**
+ * Memória de processo do acervo vivo, com validade curta — mesmo padrão da chave
+ * do DataJud: a sonda custa ~20 s, e zero é raro mas pode vir em série (um
+ * usuário refinando termo, a sentinela com dois casos). Só o "vivo" é lembrado;
+ * acervo zerado é sempre remedido, porque é ele que decide chamar de queda.
+ */
+const ACERVO_TTL_MS = 10 * 60e3;
+let acervoVivo = null; // { em, total }
+
 class TCEPRNavigator {
   constructor(options = {}) {
     this.timeout = options.timeout ?? 180000;
@@ -234,6 +272,44 @@ class TCEPRNavigator {
       () => this._post(CAMINHO_BUSCA, body),
       TCEPRNavigator._semPaginaDeResultados,
     );
+  }
+
+  /**
+   * Quantos registros o portal declara ter no acervo — a sonda do bloco
+   * `SONDA_ACERVO`. `null` quando nem o total ele declarou. Lembrado por
+   * `ACERVO_TTL_MS` quando vem positivo.
+   */
+  async acervoDeclarado() {
+    const agora = Date.now();
+    if (acervoVivo && agora - acervoVivo.em < ACERVO_TTL_MS) return acervoVivo.total;
+    const r = await this.buscar({ ...SONDA_ACERVO });
+    const total = TCEPRNavigator.total(r.html);
+    if (total !== null && total > 0) acervoVivo = { em: agora, total };
+    return total;
+  }
+
+  /**
+   * 🔴 Chamado por quem leu **zero** na listagem, antes de repassar esse zero
+   * adiante. Acervo vivo: devolve quantos registros ele declarou, e o zero segue
+   * sendo zero. Acervo também zerado (ou sem total): lança `TCE-PR fora do ar`,
+   * porque a base não tem o que achar — não foi a busca que não achou.
+   */
+  async confirmarZero(rota = 'Busca') {
+    const acervo = await this.acervoDeclarado();
+    if (acervo === null || acervo <= 0) {
+      throw new Error(
+        `${FORA_DO_AR}: ${rota} declarou 0 registros e a sonda de acervo `
+        + `("${SONDA_ACERVO.TermoLivre}", pagina ${SONDA_ACERVO.PaginaAtual}) declarou `
+        + `${acervo === null ? 'nenhum total' : acervo} (erro do servidor do tribunal: `
+        + 'a base respondeu sem acervo, nao e a busca que nao achou)'
+      );
+    }
+    return acervo;
+  }
+
+  /** Só para teste: esquece o acervo lembrado nesta memória de processo. */
+  static _esquecerAcervo() {
+    acervoVivo = null;
   }
 
   /** GET de um permalink de documento (`/Pesquisa/Visualizar/<slug>/<id>`). */

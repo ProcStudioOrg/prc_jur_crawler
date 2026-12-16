@@ -53,6 +53,10 @@ class TCEPRChecker {
     if (r.status !== 200) throw new Error(`Consulta respondeu HTTP ${r.status}`);
     const total = TCEPRNavigator.total(r.html);
     const docs = TCEPRCrawler.fatiarCards(r.html);
+    // 🔴 "Nao encontrado" so pode sair daqui com o acervo vivo: dizer que um acordao
+    //    nao existe porque a base nao respondeu e exatamente o que a `jur-verificador`
+    //    existe para impedir (falha 289 do FFD, 14-15/12/2026, processo 784072/2025).
+    if (!total) await this.navigator.confirmarZero('Consulta');
     return {
       consulta: { numero, ano },
       encontrado: Boolean(total),
@@ -81,6 +85,7 @@ class TCEPRChecker {
     });
     const total = TCEPRNavigator.total(r.html);
     const docs = TCEPRCrawler.fatiarCards(r.html);
+    if (!total) await this.navigator.confirmarZero('Consulta');
     return {
       consulta: { acordao: numero, ano },
       encontrado: Boolean(total),
