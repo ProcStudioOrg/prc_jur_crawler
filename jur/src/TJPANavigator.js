@@ -65,13 +65,43 @@ const FORA_DO_AR = 'TJPA fora do ar';
  *   - `GET /bff/api/decisoes/filtros` responde 200 com 97 kB na mesma hora, e o
  *     layout está idêntico aos prints de `human-codegen/TJPA/`.
  *
+ * Medido de novo em 16/12/2026 (falha 298 do FFD), com OUTRA mensagem na mesma moldura:
+ *
+ *     {"message":"Falha ao buscar decisões. Erro: Falha ao buscar decisões:
+ *       Request execution cancelled","data":null}
+ *
+ * — a busca do backend é **cancelada pelo lado deles** antes de responder (o
+ * `Request execution cancelled` é a exceção de cancelamento do cliente de busca,
+ * devolvida em ~0,42 s, rápido demais para ser prazo nosso). Mesma prova de 03/12:
+ *   - `curl` com `{"query":"dano moral"}`, com `{}` e com o payload EXATO que a tela
+ *     manda: os quatro recebem o mesmo 400, logo nenhum filtro nosso o provoca;
+ *   - a PRÓPRIA tela do portal, em Chromium (digitar "dano moral" + Pesquisar):
+ *     `POST /buscar` → 400 com esta mensagem, e a página fica vazia sem avisar;
+ *   - `GET /filtros` → 200 com 97 kB na mesma hora (não toca no índice).
+ *
  * ⚠️ Por que o 400 não basta sozinho: 4xx costuma ser contrato — pedido NOSSO errado,
  * que tem de aparecer como bug nosso. Só vira "fora do ar" com a evidência de
  * infraestrutura na mensagem (índice ausente, placeholder não resolvido, nó do
- * Elasticsearch fora), que nenhum valor de filtro consegue provocar. Um 400 por
- * relator ou data inválida continua subindo cru, como `desconhecido`.
+ * Elasticsearch fora, busca cancelada), que nenhum valor de filtro consegue provocar.
+ * Um 400 por relator ou data inválida continua subindo cru, como `desconhecido`.
+ *
+ * 🔴 O 400 de contrato DESTA API existe e tem outra cara — medido em 16/12/2026,
+ * `{"numeroprocesso":""}` responde, na mesma moldura, `"… Erro: Falha ao buscar
+ * decisões: O número de processo deve seguir o padrão CNJ"`. Validação dela fala
+ * português e nomeia o campo; falha de infraestrutura vaza a exceção do backend em
+ * inglês. É essa a fronteira que a lista abaixo guarda — por isso ela é uma lista de
+ * exceções conhecidas, e não "qualquer mensagem dentro da moldura".
  */
-const FALHA_INTERNA = /Index \S+ not found|index_not_found_exception|no such index|\$\{[^}]*\}|NoNodeAvailable|ElasticsearchStatusException/i;
+const FALHA_INTERNA = new RegExp([
+  // Índice do Elasticsearch ausente ou com placeholder do Spring sem resolver (03/12/2026).
+  'Index \\S+ not found', 'index_not_found_exception', 'no such index', '\\$\\{[^}]*\\}',
+  // Cluster/nó de busca fora ou sem resposta.
+  'NoNodeAvailable', 'ElasticsearchStatusException',
+  'listener timeout after waiting for', 'connect timed out', 'Connection refused',
+  // Busca cancelada do lado deles antes de responder (16/12/2026).
+  'Request execution cancelled', 'TaskCancelledException', 'CancellationException',
+  'Task was cancelled',
+].join('|'), 'i');
 
 class TJPANavigator {
   constructor(options = {}) {

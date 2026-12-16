@@ -98,12 +98,34 @@ enquanto isso durar — com qualquer filtro, em `/buscar`, `/buscar-por-numero-p
 Layout idêntico aos prints de `human-codegen/TJPA/` — nada mudou na tela, e por isso os
 prints **não** foram refeitos.
 
+**A segunda queda, 15–16/12/2026 (falha 298 do FFD, 1.7.5):** mesma moldura, outra mensagem —
+`Falha ao buscar decisões. Erro: Falha ao buscar decisões: Request execution cancelled`, em
+**~0,42 s** (rápido demais para ser prazo nosso): a busca é cancelada no backend deles antes de
+responder. Vale para `/buscar` e `/buscar-por-numero-processo`. Medido em 16/12 antes de editar:
+
+| medição | resultado |
+|---|---|
+| `curl -X POST …/buscar -d '{"query":"dano moral"}'` | HTTP 400, `Request execution cancelled`, 0,43 s |
+| idem com `{}` e com o payload **exato** que a tela manda (`origem`/`tipo` minúsculos, `size:25`) | HTTP 400, a mesma mensagem — **nenhum filtro nosso a provoca** |
+| a **própria tela** (Chromium, "dano moral" + Pesquisar) | `POST /buscar` → 400 no DevTools; a página fica vazia, sem avisar |
+| `GET /bff/api/decisoes/filtros` | HTTP 200, 97 kB (não toca no índice) |
+
 🔴 **Separação medida — nem todo 4xx é "fora do ar":** 4xx costuma ser contrato, isto é,
 pedido NOSSO errado, e tem de continuar aparecendo como bug nosso. Só vira `portal_fora`
 com evidência de infraestrutura na mensagem do envelope (índice ausente, placeholder não
-resolvido, nó do Elasticsearch fora) — nenhum valor de filtro consegue provocá-la. Um 400
-por `sortBy`/relator/data inválidos sobe cru, **sem retentativa**, porque repetir o mesmo
-pedido não muda a resposta; 5xx e prazo/rede repetem (3 tentativas, backoff 3 s/6 s).
+resolvido, nó do Elasticsearch fora, busca cancelada) — nenhum valor de filtro consegue
+provocá-la. Um 400 por `sortBy`/relator/data inválidos sobe cru, **sem retentativa**, porque
+repetir o mesmo pedido não muda a resposta; 5xx e prazo/rede repetem (3 tentativas, backoff
+3 s/6 s).
+
+**A fronteira tem forma, e ela foi medida:** o 400 de contrato desta API existe e fala outra
+língua — `{"numeroprocesso":""}` responde, na mesma moldura, `… Erro: Falha ao buscar decisões:
+O número de processo deve seguir o padrão CNJ` (16/12/2026). **Validação deles fala português e
+nomeia o campo; falha de infraestrutura vaza a exceção do backend em inglês.** Por isso
+`FALHA_INTERNA` é uma lista de exceções conhecidas (índice ausente, placeholder, nó fora,
+cancelamento, prazo do cliente de busca), e **não** "qualquer mensagem dentro da moldura".
+JSON malformado nem chega nela: o Spring responde o envelope padrão dele
+(`{"timestamp":…,"status":400,"error":"Bad Request","path":"/bff/api/decisoes/buscar"}`).
 
 🔴 `buscarPorDocumento` tenta as duas formas do id (`83002` e `999983002`) e engole a recusa
 de **uma** delas; portal fora do ar agora **sobe**. Dizer "não encontrado" porque a base não

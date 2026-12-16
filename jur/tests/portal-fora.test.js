@@ -648,6 +648,71 @@ test('TJPA: portal fora do ar nao vira "nao encontrado" na consulta por document
   });
 });
 
+// TJPA, segunda queda: a sentinela de 15 e 16/12/2026 (falha 298 do FFD, 1.7.4) recebeu o mesmo
+// HTTP 400 em `/buscar` e em `/buscar-por-numero-processo`, agora com `"... Erro: Falha ao buscar
+// decisoes: Request execution cancelled"` — a busca e cancelada no backend DELES em ~0,42 s.
+// Medido em 16/12/2026 antes de editar: `{"query":"dano moral"}`, `{}` e o payload EXATO que a
+// tela manda recebem os tres o mesmo 400; a propria tela, em Chromium, recebe o mesmo 400 e fica
+// vazia; `/filtros` responde 200 com 97 kB na mesma hora. Mensagem nova = nenhuma regra casava,
+// e a queda voltava a entrar como `desconhecido`, a unica classe que a sentinela nao retenta.
+const BUSCA_CANCELADA = 'Falha ao buscar decisões. Erro: Falha ao buscar decisões: '
+  + 'Request execution cancelled';
+
+test('TJPA: busca cancelada no backend deles vira "TJPA fora do ar", nao "HTTP 400 for ..."', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA({ status: 400, corpo: { message: BUSCA_CANCELADA, data: null } });
+  nav._requestUmaVez = r.fn;
+  await assert.rejects(nav.buscar({ query: 'dano moral' }), (e) => {
+    assert.match(e.message, /^TJPA fora do ar: \/bff\/api\/decisoes\/buscar respondeu HTTP 400 em 3 tentativas/);
+    assert.match(e.message, /Request execution cancelled/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 3, 'cancelamento pode ser passageiro: repete antes de desistir');
+  assert.equal(classificar({
+    erro: `TJPA fora do ar: /bff/api/decisoes/buscar respondeu HTTP 400 em 3 tentativas `
+      + `(erro do servidor do tribunal; a tela do portal falha igual): ${BUSCA_CANCELADA}`,
+    rota: null,
+  }), 'portal_fora');
+  assert.equal(classificar({
+    erro: `HTTP 400 for https://jurisprudencia.tjpa.jus.br/bff/api/decisoes/buscar: `
+      + `{"message":"${BUSCA_CANCELADA}","data":null}`,
+    rota: null,
+  }), 'desconhecido', 'era assim que a falha 298 chegava ao painel: sem classe util');
+});
+
+test('TJPA: consulta por numero cancelada nao vira "nao encontrado"', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  const r = respostasTJPA({ status: 400, corpo: { message: BUSCA_CANCELADA, data: null } });
+  nav._requestUmaVez = r.fn;
+  // o Checker afirma ausencia de julgado a partir de uma lista vazia: base que nao respondeu
+  // TEM de subir como erro, senao a `jur-verificador` nega um acordao que existe
+  await assert.rejects(nav.buscarPorProcesso('0800462-53.2022.8.14.0044'), (e) => {
+    assert.match(e.message, /^TJPA fora do ar: \/bff\/api\/decisoes\/buscar-por-numero-processo/);
+    return true;
+  });
+});
+
+test('TJPA: validacao da propria API (numero fora do padrao CNJ) segue sendo contrato, nao queda', async () => {
+  const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
+  // mensagem real, medida em 16/12/2026 com `{"numeroprocesso":""}`: mesma moldura da queda,
+  // mas e validacao DELES sobre o pedido NOSSO — a fronteira que FALHA_INTERNA guarda
+  const r = respostasTJPA({
+    status: 400,
+    corpo: {
+      message: 'Falha ao buscar decisões. Erro: Falha ao buscar decisões: '
+        + 'O número de processo deve seguir o padrão CNJ',
+      data: null,
+    },
+  });
+  nav._requestUmaVez = r.fn;
+  await assert.rejects(nav.buscarPorProcesso(''), (e) => {
+    assert.match(e.message, /^HTTP 400 for /);
+    assert.doesNotMatch(e.message, /fora do ar/);
+    return true;
+  });
+  assert.equal(r.chamadas.length, 1, 'pedido nosso errado: repetir nao muda a resposta');
+});
+
 test('TJPA: envelope com data:null e mensagem de negocio segue sendo erro de API, nao "fora do ar"', async () => {
   const nav = new TJPANavigator({ log: () => {}, retryDelayMs: 1 });
   const r = respostasTJPA({ status: 200, corpo: { message: 'Nenhum critério informado', data: null } });
