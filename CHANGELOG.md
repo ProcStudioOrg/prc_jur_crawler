@@ -11,6 +11,43 @@ Suba com `cd jur && npm version <patch|minor|major> --no-git-tag-version` e regi
 aqui. No primeiro boot de cada release o servidor avisa o FFD
 (`Deploy: jurcrawler v<versão>`), via `USAGE_WEBHOOK_URL` — ver `jur/servidor/aviso-deploy.js`.
 
+## 1.7.6 — 16/12/2026
+
+Rodada do agente-fixer sobre a sentinela de 14, 15 e 16/12/2026. Nenhum dos dois tribunais mudou
+de tela: nos dois o portal respondeu **com a cara de normalidade** — um com HTTP 400 de
+cancelamento, o outro com a página de resultados declarando zero — e nos dois o conserto é o
+crawler saber dizer de quem é a falha, em vez de acusar defeito próprio ou, pior, ausência de
+julgado. Sem mudança de contrato da API.
+
+- **TJPA — a busca cancelada no backend deles chegava como bug nosso.** `POST /buscar` e
+  `POST /buscar-por-numero-processo` responderam `HTTP 400 … "Falha ao buscar decisões. Erro:
+  Falha ao buscar decisões: Request execution cancelled"` nas sentinelas de 15 e 16/12 (falha 298
+  do FFD). É a moldura da falha 260 de 03/12 com outra mensagem interna, e a lista que
+  reconhecia "falha de infraestrutura" só conhecia a de então — então a queda voltava a entrar
+  como `desconhecido`, a única classe que a sentinela não retenta. Medido antes de editar:
+  `{"query":"dano moral"}`, `{}` e o payload **exato** que a tela manda recebem os três o mesmo
+  400 em ~0,42 s; a própria tela, em Chromium, recebe o mesmo 400 e fica vazia sem avisar o
+  usuário; `GET /filtros` responde 200 com 97 kB na mesma hora. Agora a família de cancelamento e
+  indisponibilidade do motor de busca é retentada (3 tentativas) e nomeada
+  `TJPA fora do ar: … Request execution cancelled` → classe `portal_fora`. A porteira do 4xx
+  segue fechada: o 400 de contrato desta API fala português e nomeia o campo
+  (`O número de processo deve seguir o padrão CNJ`, medido) e continua subindo cru, sem
+  retentativa.
+- **TCE-PR — zero declarado passa a provar que a base tem acervo.** A sentinela de 14 e 15/12
+  devolveu `vazio_suspeito` nos dois casos do tribunal **já com o conserto da 1.7.3 no ar**
+  (falha 289, regressão 1): logo a resposta daquela madrugada *era* a página de resultados, com
+  `var totalRegistros`, declarando 0 para `dano moral` em julho/2026 — que devolve 25 julgados
+  horas depois — e "não encontrado" para o processo `784072/2025`, cujo acórdão 2034/2026
+  existe. Truncamento está descartado por medição (o marcador fica a 97,2% do corpo, depois dos
+  cards). Agora, toda vez que a listagem sai sem julgado declarando zero, o acervo é sondado
+  (página 99999 de um termo genérico: 618 bytes, 18.199 registros em 16/12): **acervo vivo**, o
+  zero é zero e sai como zero; **acervo também zerado**, vira
+  `TCE-PR fora do ar: <Busca|Consulta> declarou 0 registros e a sonda de acervo … declarou 0` →
+  `portal_fora`. Vale igual para a consulta por número — `encontrado: false` só sai daqui com o
+  acervo vivo, porque negar um acórdão que a base não mediu é o que a `jur-verificador` existe
+  para impedir. A sonda só roda em cima de zero, e o acervo vivo fica lembrado 10 min em memória
+  de processo (mesmo padrão da chave do DataJud).
+
 ## 1.7.5 — 15/12/2026
 
 - **STJ — palavra composta colada no texto do PDF.** O `pdftotext` no modo padrão tira o

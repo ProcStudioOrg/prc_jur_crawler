@@ -98,7 +98,7 @@ enquanto isso durar — com qualquer filtro, em `/buscar`, `/buscar-por-numero-p
 Layout idêntico aos prints de `human-codegen/TJPA/` — nada mudou na tela, e por isso os
 prints **não** foram refeitos.
 
-**A segunda queda, 15–16/12/2026 (falha 298 do FFD, 1.7.5):** mesma moldura, outra mensagem —
+**A segunda queda, 15–16/12/2026 (falha 298 do FFD, 1.7.6):** mesma moldura, outra mensagem —
 `Falha ao buscar decisões. Erro: Falha ao buscar decisões: Request execution cancelled`, em
 **~0,42 s** (rápido demais para ser prazo nosso): a busca é cancelada no backend deles antes de
 responder. Vale para `/buscar` e `/buscar-por-numero-processo`. Medido em 16/12 antes de editar:
